@@ -2,6 +2,7 @@ using JetBrains.Annotations;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.Modifiers.Shared;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Modifiers;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
@@ -117,7 +118,8 @@ namespace StarLevelSystem.Modifiers
         }
 
         private void Tick() {
-            if (boss == null || boss.IsDead() || boss.m_nview == null || boss.m_nview.IsValid() == false || boss.m_nview.IsOwner() == false) {
+            if (boss == null || boss.IsDead() || boss.m_nview == null || boss.m_nview.IsValid() == false || boss.m_nview.IsOwner() == false
+                || CreatureExclusion.Has(boss, Excluded.Modifiers)) {
                 wasFighting = false;
                 return;
             }

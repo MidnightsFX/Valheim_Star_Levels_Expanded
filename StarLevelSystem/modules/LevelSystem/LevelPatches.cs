@@ -2,6 +2,7 @@
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Loot;
 using System;
 using System.Collections.Generic;
@@ -164,13 +165,24 @@ namespace StarLevelSystem.modules.LevelSystem {
                 ZDO childZDO = childChar.m_nview != null ? childChar.m_nview.GetZDO() : null;
                 ZDO grownZDO = grownup.m_nview.GetZDO();
 
-                // Resolve the child's level: SLS cache first, then its ZDO, then the vanilla field. The cache
-                // entry can legitimately be missing - UpdateYamlConfig flushes the whole cache on a config sync -
-                // so the ZDO/m_level fallbacks are what keep the level inheritance working across that.
-                int level = childZDO.GetInt(ZDOVars.s_level, 0);
-                if (level <= 0) { level = childChar.m_level; }
-                if (level < 1) { level = 1; }
-                grownZDO.Set(ZDOVars.s_level, level);
+                // Ahead of the other keys copied below, as the grown-up's decision is read straight after.
+                int childExclusion = childZDO != null ? childZDO.GetInt(SLS_EXCLUDE, 0) : 0;
+                if (childExclusion != 0) { grownZDO.Set(SLS_EXCLUDE, childExclusion); }
+                bool levelExcluded = (CreatureExclusion.Get(grownup, grownZDO) & Excluded.Level) != 0;
+
+                int level;
+                if (levelExcluded) {
+                    level = childChar.GetLevel();
+                    grownup.SetLevel(level);
+                } else {
+                    // Resolve the child's level: SLS cache first, then its ZDO, then the vanilla field. The cache
+                    // entry can legitimately be missing - UpdateYamlConfig flushes the whole cache on a config sync -
+                    // so the ZDO/m_level fallbacks are what keep the level inheritance working across that.
+                    level = childZDO.GetInt(ZDOVars.s_level, 0);
+                    if (level <= 0) { level = childChar.m_level; }
+                    if (level < 1) { level = 1; }
+                    grownZDO.Set(ZDOVars.s_level, level);
+                }
 
                 // Modifiers must be written to the ZDO before the cache is built below- GetAndSetLocalCache reads
                 // them back out of the ZDO via GetCreatureModifiers, it does not take them as a parameter.
@@ -185,28 +197,38 @@ namespace StarLevelSystem.modules.LevelSystem {
                     if (evolveKills > 0) { grownZDO.Set(SLS_EVOLVE, evolveKills); }
                     float smallRoll = childZDO.GetFloat(SLS_SMALL, -1f);
                     if (smallRoll >= 0f) { grownZDO.Set(SLS_SMALL, smallRoll); }
-                    CreatureModifierOverrides.CopyStored(childZDO, grownZDO);
+                    if (CreatureExclusion.Has(grownup, Excluded.Modifiers) == false) { CreatureModifierOverrides.CopyStored(childZDO, grownZDO); }
                 }
 
                 Logger.LogDebug($"Grown up {grownup.m_name} inheriting level {level} from child.");
-                CreatureSetupControl.CreatureSpawnerSetup(grownup, level, multiply: false);
+                CreatureSetupControl.CreatureSpawnerSetup(grownup, levelExcluded ? 0 : level, multiply: false);
             }
         }
 
 
         [HarmonyPatch]
         public static class SetChildLevel {
-            //[HarmonyEmitIL(".dumps")]
-            //[HarmonyDebug]
             [HarmonyTranspiler]
             [HarmonyPatch(typeof(Procreation),nameof(Procreation.Procreate))]
-            static IEnumerable<CodeInstruction> SetChildLevelProcreateTranspiler(IEnumerable<CodeInstruction> instructions /*, ILGenerator generator*/) {
+            static IEnumerable<CodeInstruction> SetChildLevelProcreateTranspiler(IEnumerable<CodeInstruction> instructions) {
                 var codeMatcher = new CodeMatcher(instructions);
-                codeMatcher.MatchForward(true,
+                // Vanilla's `child.SetTamed(m_tameable.IsTamed()); child.SetLevel(Mathf.Max(...));` becomes
+                // SetupChildCharacter(child, this). Everything from the child's load through the SetLevel call goes, so
+                // nothing vanilla pushed for those calls is left on the stack for one that survives.
+                codeMatcher.MatchStartForward(
+                    new CodeMatch(OpCodes.Ldloc_S),
+                    new CodeMatch(OpCodes.Ldarg_0),
+                    new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(Procreation), nameof(Procreation.m_tameable))),
                     new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Tameable), nameof(Tameable.IsTamed))),
                     new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetTamed)))
-                ).RemoveInstructions(15).InsertAndAdvance(
-                    new CodeInstruction(OpCodes.Ldloc, (byte)6),
+                ).ThrowIfNotMatch("Unable to patch child tame and level set.");
+                int start = codeMatcher.Pos;
+                CodeInstruction loadChild = new CodeInstruction(codeMatcher.Opcode, codeMatcher.Operand).WithLabels(codeMatcher.Instruction.ExtractLabels());
+                codeMatcher.SearchForward(instruction => instruction.Calls(AccessTools.Method(typeof(Character), nameof(Character.SetLevel))))
+                    .ThrowIfInvalid("Unable to find the child's level set.");
+                int count = codeMatcher.Pos - start + 1;
+                codeMatcher.Advance(start - codeMatcher.Pos).RemoveInstructions(count).InsertAndAdvance(
+                    loadChild,
                     new CodeInstruction(OpCodes.Ldarg_0),
                     Transpilers.EmitDelegate(SetupChildCharacter)
                 ).MatchStartForward(
@@ -245,7 +267,9 @@ namespace StarLevelSystem.modules.LevelSystem {
                 return codeMatcher.Instructions();
             }
             private static void ControlEggSpawnLevelInheritance(Character spawnedChar, EggGrow egg) {
-                if (ValConfig.EggLevelDeterminedByItemQuality.Value) {
+                if (CreatureExclusion.Has(spawnedChar, Excluded.Level)) {
+                    spawnedChar.SetLevel(egg.m_item.m_itemData.m_quality);
+                } else if (ValConfig.EggLevelDeterminedByItemQuality.Value) {
                     int qualityLevel = egg.m_item.m_itemData.m_quality;
                     Logger.LogDebug($"Setting egg spawn level based on item quality {qualityLevel}.");
                     CreatureSetupControl.CreatureSetup(spawnedChar, qualityLevel);
@@ -305,10 +329,15 @@ namespace StarLevelSystem.modules.LevelSystem {
                     chara.m_nview.GetZDO().Set(SLS_SPAWN_MULT, true);
                 }
 
-                int inheritedLevel = proc.m_character.m_level;
-                if (cdc_parent != null && cdc_parent.Level != 0) {
-                    inheritedLevel = cdc_parent.Level;
+                if (CreatureExclusion.Has(chara, Excluded.Level)) {
+                    chara.SetLevel(Mathf.Max(proc.m_minOffspringLevel, proc.m_character ? proc.m_character.GetLevel() : proc.m_minOffspringLevel));
+                    CheckToMakeOffspringInfertile(chara);
+                    return;
                 }
+
+                // The parent's live level, not its cache entry's: Procreate runs on the parent's owner, where the live level
+                // is current, while the entry keeps the level it was built with (SetCreatureLevel does not rebuild it).
+                int inheritedLevel = Mathf.Max(1, proc.m_character.GetLevel());
 
                 int level = inheritedLevel;
                 if (ValConfig.RandomizeTameChildrenLevels.Value == true) {
@@ -316,7 +345,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                     level = UnityEngine.Random.Range(1, inheritedLevel + 1);
                     Logger.LogDebug($"Character randomized level {level} (1-{inheritedLevel}) being used for child.");
                 } else {
-                    Logger.LogDebug($"Parent level {inheritedLevel} being used for child from: proc-{proc.m_character.m_level} cdc-{cdc_parent?.Level}.");
+                    Logger.LogDebug($"Parent level {inheritedLevel} being used for child.");
                 }
                 if (ValConfig.OffspringCanBeStrongerThanParents.Value == true) {
                     if (UnityEngine.Random.value <= ValConfig.OffspringGainExtraLevelChance.Value) {
@@ -330,6 +359,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                 // and the queued worker reads the level back from the cache/ZDO. Both must hold the final level.
                 CompositeLazyCache.GetAndSetLocalCache(chara, level, updateCache: true);
                 chara.m_nview.GetZDO().Set(ZDOVars.s_level, level);
+                chara.m_level = level;
                 CreatureSetupControl.CreatureSetup(chara, level, delay: 0.1f);
                 CheckToMakeOffspringInfertile(chara);
             }
@@ -451,6 +481,17 @@ namespace StarLevelSystem.modules.LevelSystem {
             }
 
             private static void SpawnAreaSetCharacterLevelControl(Character chara, SpawnArea spawnArea, SpawnArea.SpawnData spawndata) {
+                // The transpiler branches past vanilla's whole level roll, so it is made here exactly as vanilla makes it.
+                if (CreatureExclusion.Has(chara, Excluded.Level)) {
+                    if (spawndata.m_maxLevel > 1) {
+                        int i;
+                        for (i = spawndata.m_minLevel; i < spawndata.m_maxLevel; i++) {
+                            if (!(UnityEngine.Random.Range(0f, 100f) <= spawnArea.GetLevelUpChance())) { break; }
+                        }
+                        if (i > 1) { chara.SetLevel(i); }
+                    }
+                    return;
+                }
                 if (ValConfig.ControlSpawnerLevels.Value) {
                     // Alternatively only control this spawner if it is a vanilla spawner and control spawners is enabled
                     if (ValConfig.OnlyControlVanillaAreaSpawners.Value && VanillaSpawnAreaControllers.Contains(Utils.GetPrefabName(spawnArea.gameObject))) {
@@ -615,8 +656,8 @@ namespace StarLevelSystem.modules.LevelSystem {
             }
 
             public static void SetSpawnAbilityLevelControl(Character chara, int providedLevel) {
-                // Tames skipping random rolls and player summons keep the vanilla skill-based summon level.
-                if (ValConfig.ControlAbilitySpawnedCreatures.Value && LevelSelection.SkipRandomLevelForTame(chara) == false && LevelSelection.KeepVanillaLevelForPlayerSummon(chara) == false) {
+                // Level-excluded creatures, tames skipping random rolls and player summons keep the vanilla skill-based summon level.
+                if (ValConfig.ControlAbilitySpawnedCreatures.Value && CreatureExclusion.Has(chara, Excluded.Level) == false && LevelSelection.SkipRandomLevelForTame(chara) == false && LevelSelection.KeepVanillaLevelForPlayerSummon(chara) == false) {
                     CreatureSetupControl.CreatureSpawnerSetup(chara);
                     return;
                 }

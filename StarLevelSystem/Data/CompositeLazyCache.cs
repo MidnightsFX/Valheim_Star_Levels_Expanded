@@ -3,6 +3,7 @@ using StarLevelSystem.common;
 using StarLevelSystem.modules;
 using StarLevelSystem.modules.CreatureSetup;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.Modifiers;
 using StarLevelSystem.modules.Sizes;
@@ -119,6 +120,8 @@ namespace StarLevelSystem.Data
             if (character == null || character.m_nview == null || character.m_nview.GetZDO() == null) {
                 return cacheEntry;
             }
+            Excluded excluded = CreatureExclusion.Get(character);
+            if ((excluded & Excluded.Setup) == Excluded.Setup) { return cacheEntry; }
 
             CharacterCacheEntry characterEntry = new CharacterCacheEntry() { };
             characterEntry.ZDO = character.m_nview.GetZDO();
@@ -153,11 +156,16 @@ namespace StarLevelSystem.Data
             characterEntry.ModifiersNotAllowed = notAllowedModifiers;
             characterEntry.ModifiersRequired = requiredModifiers;
 
-            characterEntry.CreatureModifiers = GetCreatureModifiers(character);
+            characterEntry.CreatureModifiers = (excluded & Excluded.Modifiers) != 0 ? new Dictionary<string, ModifierType>() : GetCreatureModifiers(character);
 
             // Only allowed to set levels if this is the ZOwner
             bool isOwner = IsZOwner(character);
-            characterEntry.Level = LevelSelection.DetermineLevel(character, characterEntry.ZDO, creatureSettings, biomeSettings, biome, leveloverride, allowRoll: isOwner);
+            if ((excluded & Excluded.Level) != 0) {
+                // Whatever vanilla or the creature's own mod gave it, which nothing here rolls or writes.
+                characterEntry.Level = Mathf.Max(1, character.GetLevel());
+            } else {
+                characterEntry.Level = LevelSelection.DetermineLevel(character, characterEntry.ZDO, creatureSettings, biomeSettings, biome, leveloverride, allowRoll: isOwner);
+            }
 
             // Update the local level for non-zowners once it has been set. Not their max health: SetupMaxHealth writes
             // s_maxHealth to the ZDO, which only the owner may do (vanilla calls it on the owner alone, in
@@ -209,15 +217,30 @@ namespace StarLevelSystem.Data
             // This MUST only run on zowners
             if (IsZOwner(chara) == false) { return; }
             if (characterEntry.Level == 0) { characterEntry.Level = 1; }
+            Excluded excluded = CreatureExclusion.Get(chara);
 
             // Destroy character if its selected for deletion. A creature another mod manages the spawn of is
             // never removed by a disabled-spawn rule: that mod put it there on purpose (a bounty target). Nor is a
             // final boss aspect, whose death is what moves that fight on (see BossPhases).
-            if (characterEntry.ShouldDelete && chara.m_tamed == false && IsSpawnManaged(chara) == false && BossPhases.IsAspect(chara) == false) {
+            if (characterEntry.ShouldDelete && chara.m_tamed == false && (excluded & Excluded.SpawnRules) == 0 && BossPhases.IsAspect(chara) == false) {
                 TaskRunner.Run().StartCoroutine(Spawnrate.DestroyCoroutine(chara.gameObject));
                 return;
             }
 
+            if ((excluded & Excluded.Level) == 0) { characterEntry = ApplyRolledLevel(chara, characterEntry); }
+            if ((excluded & Excluded.Modifiers) == 0) { ApplyRolledModifiers(chara, characterEntry); }
+
+            if ((excluded & Excluded.SpawnRules) != 0) { return; }
+            // Get/set check SLS_SPAWN_MULT - applies spawn if not already applied
+            if (spawnratecheck == false) {
+                characterEntry.ZDO.Set(SLS_SPAWN_MULT, true);
+            } else {
+                Spawnrate.CheckSetApplySpawnrate(chara, characterEntry);
+            }
+        }
+
+        // Returns the entry to carry on with: an over-level creature's is rebuilt here.
+        private static CharacterCacheEntry ApplyRolledLevel(Character chara, CharacterCacheEntry characterEntry) {
             int clevel = chara.GetLevel();
             // Set level ZDO, only if its not been set, and only if its not what the cache is expecting.
             // Character.m_level defaults to 1 when s_level is absent, so clevel==1 cannot distinguish
@@ -225,17 +248,12 @@ namespace StarLevelSystem.Data
             // it with a default of 0) treat the creature as unresolved forever on non-owner peers, and
             // re-roll a fresh level on the owner on every cache rebuild. Persist it even when it is 1.
             int storedLevel = chara.m_nview.GetZDO().GetInt(ZDOVars.s_level, 0);
-            //Logger.LogDebug($"ZOwner Setup: {characterEntry.RefCreatureName} | {clevel} <= 1 && ({storedLevel} <= 0 || {characterEntry.Level} != {clevel})");
             if (clevel <= 1 && (storedLevel <= 0 || characterEntry.Level != clevel)) {
                 // Can't use the standard set level here- as we want to set the character level to 1 sometimes, and that will be ignored here.
                 chara.m_nview.GetZDO().Set(ZDOVars.s_level, characterEntry.Level);
                 chara.m_level = characterEntry.Level;
                 UIHudControl.InvalidateCacheEntry(chara);
-                //Logger.LogDebug($"{characterEntry.RefCreatureName} setting level to {characterEntry.Level} from {clevel}");
             }
-
-            //Logger.LogDebug($"Activating ZOwner setup routines {chara.GetZDOID().ID} {characterEntry.RefCreatureName} - level cache: {characterEntry.Level} character: {clevel}");
-
 
             // Reset character level if its overleveled.
             // Must use the exact same bound as LevelSelection.DetermineLevel's reroll gate - see the comment
@@ -245,10 +263,9 @@ namespace StarLevelSystem.Data
             // invalidate/rebuild cycle) whenever a BiomeMaxLevelOverride was configured.
             LevelSelection.SelectCreatureBiomeSettings(chara.gameObject, out _, out _, out BiomeSpecificSetting overlevelBiomeSettings, out Heightmap.Biome overlevelBiome);
             int maxlevel = LevelSelection.GetMaxCreatureLevel(chara, characterEntry.CreatureSettings, overlevelBiomeSettings, overlevelBiome);
-            if (LevelSelection.OverLevelRerollEnabled(chara) && clevel > maxlevel)
-            {
-                // Rebuild level?
-                characterEntry = CompositeLazyCache.GetAndSetLocalCache(chara, updateCache: true);
+            if (LevelSelection.OverLevelRerollEnabled(chara) && clevel > maxlevel) {
+                CharacterCacheEntry rebuilt = CompositeLazyCache.GetAndSetLocalCache(chara, updateCache: true);
+                if (rebuilt != null) { characterEntry = rebuilt; }
                 Logger.LogDebug($"{characterEntry.RefCreatureName} level {clevel} over max {maxlevel}, resetting to {maxlevel}");
                 chara.m_nview.GetZDO().Set(ZDOVars.s_level, maxlevel);
                 chara.m_level = maxlevel;
@@ -257,23 +274,14 @@ namespace StarLevelSystem.Data
                 UIHudControl.InvalidateCacheEntry(chara);
             }
 
-            // Logger.LogDebug($"{characterEntry.RefCreatureName} Level check {chara.GetLevel()} - {characterEntry.Level}");
             // Ensure force leveled characters and bosses get their level set even if they are not being directly setup
             if (chara.IsBoss() && ValConfig.ControlBossSpawns.Value) {
                 chara.m_nview.GetZDO().Set(ZDOVars.s_level, characterEntry.Level);
             }
+            return characterEntry;
+        }
 
-            // A pinned boss phase carries no modifiers. One saved with some before it was pinned has them replaced
-            // here, ahead of setup applying them.
-            if (BossPhases.IsPinned(chara) && characterEntry.CreatureModifiers != null && characterEntry.CreatureModifiers.Keys.Any(mod => mod != CreatureModifiers.NoMods)) {
-                characterEntry.CreatureModifiers = new Dictionary<string, ModifierType>() { { CreatureModifiers.NoMods, ModifierType.Minor } };
-                SetCreatureModifiers(chara, characterEntry.CreatureModifiers);
-            }
-
-            //Logger.LogDebug($"Checking stored mods {characterEntry.CreatureModifiers.Count}");
-            //if (characterEntry.CreatureModifiers.Count > 0) {
-            //    Logger.LogDebug($"  Stored mods {characterEntry.CreatureModifiers.Keys}");
-            //}
+        private static void ApplyRolledModifiers(Character chara, CharacterCacheEntry characterEntry) {
             // Setup the creatures modifiers if it does not have any- ideally this only gets calculated on the zowners first setup
             // If network calls are significantly delayed this could be updated by a client and overwritten
             if (characterEntry.CreatureModifiers == null || characterEntry.CreatureModifiers.Count == 0) {
@@ -301,22 +309,6 @@ namespace StarLevelSystem.Data
             } else {
                 MigrateStoredModifiers(chara);
             }
-            // 
-            //if (characterEntry.CreatureModifiers != null) {
-            //    StringBuilder sb = new StringBuilder();
-            //    sb.AppendLine($"Selecting {characterEntry.RefCreatureName} modifiers:");
-            //    foreach (var modifier in characterEntry.CreatureModifiers) {
-            //        sb.AppendLine($"{modifier.Key}-{modifier.Value}");
-            //    }
-            //    Logger.LogDebug(sb.ToString());
-            //}
-
-            // Get/set check SLS_SPAWN_MULT - applies spawn if not already applied
-            if (spawnratecheck == false) {
-                characterEntry.ZDO.Set(SLS_SPAWN_MULT, true);
-            } else {
-                Spawnrate.CheckSetApplySpawnrate(chara, characterEntry);
-            }
         }
 
         public static CharacterCacheEntry RetrieveStoredCreatureFromCache(Character character)
@@ -339,11 +331,17 @@ namespace StarLevelSystem.Data
             }
         }
 
+        // Shared by every modifier-excluded creature, so a read per hit or death allocates nothing. Never change it.
+        private static readonly Dictionary<string, ModifierType> NoModifiers = new Dictionary<string, ModifierType>();
+
+        // Every modifier patch reads a creature's modifiers through here or TryGetCreatureModifier, so a creature whose
+        // modifiers another mod keeps runs none of them, including ones stored before it was excluded.
         public static Dictionary<string, ModifierType> GetCreatureModifiers(Character character)
         {
             if (character == null || character.m_nview == null) { return null; }
             ZDO zdo = character.m_nview.GetZDO();
             if (zdo == null) { return null; }
+            if ((CreatureExclusion.Get(character, zdo) & Excluded.Modifiers) != 0) { return NoModifiers; }
             string mods = zdo.GetString(SLS_MODSV2, null);
             // Priority storage of V2 Mod format
             if (mods != null) { return ParseStoredModifiers(zdo, mods); }
@@ -361,6 +359,7 @@ namespace StarLevelSystem.Data
             if (character == null || character.m_nview == null) { return false; }
             ZDO zdo = character.m_nview.GetZDO();
             if (zdo == null) { return false; }
+            if ((CreatureExclusion.Get(character, zdo) & Excluded.Modifiers) != 0) { return false; }
             Dictionary<string, ModifierType> parsed;
             string mods = zdo.GetString(SLS_MODSV2, null);
             if (mods != null) {
@@ -397,6 +396,7 @@ namespace StarLevelSystem.Data
         // APIOwnerRelay also replays on the owner - still updates this peer's cache entry, so its own view changes at once.
         public static void SetCreatureModifiers(Character chara, Dictionary<string, ModifierType> modifiers)
         {
+            if (CreatureExclusion.Has(chara, Excluded.Modifiers)) { return; }
             if (IsZOwner(chara)) {
                 WriteStoredModifiers(chara, modifiers);
             }
@@ -578,6 +578,7 @@ namespace StarLevelSystem.Data
                 RemoveTreeCacheEntry(id);
                 UIHudControl.RemoveExtendedHudFromCache(id);
                 MountScaling.Forget(id);
+                CreatureExclusion.Forget(id);
             }
         }
     }

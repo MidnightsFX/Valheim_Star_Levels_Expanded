@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -41,7 +42,8 @@ namespace StarLevelSystem.modules.AnimationAndSpeed {
                 if (current < 0.01f) { return; }
 
                 CharacterCacheEntry cdc = CompositeLazyCache.GetCacheEntry(character);
-                if (cdc == null) { return; }
+                // Excluded mid-attack, the speed already written stays until vanilla puts the animator back to 1 after it.
+                if (cdc == null || CreatureExclusion.Has(character, Excluded.Stats)) { return; }
                 float multiplier = SpeedModifications.GetAttackSpeedMultiplier(character, cdc);
 
                 AttackSpeedState state;

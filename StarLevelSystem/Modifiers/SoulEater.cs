@@ -4,6 +4,7 @@ using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Sizes;
 using System.Collections.Generic;
 using System.Linq;
@@ -49,7 +50,7 @@ namespace StarLevelSystem.Modifiers
                     // off __instance (the creature that died) buffed every bystander around a dying
                     // SoulEater while a living SoulEater never grew.
                     Dictionary<string, ModifierType> mods = CompositeLazyCache.GetCreatureModifiers(character);
-                    if (mods != null && mods.ContainsKey(soulEaterKey)) {
+                    if (mods != null && mods.ContainsKey(soulEaterKey) && CreatureExclusion.Has(character, Excluded.Modifiers) == false) {
                         // This peer owns the creature that died, not necessarily the survivor, and its growth is a
                         // set of writes to the survivor's ZDO. Its owner makes them; InvokeRPC routes there, and runs
                         // in place when that is this peer.
@@ -62,6 +63,7 @@ namespace StarLevelSystem.Modifiers
         // Runs on the soul-eater's owner.
         private static void Feed(Character character) {
             if (character == null || character.m_nview == null || character.m_nview.IsValid() == false || character.m_nview.IsOwner() == false) { return; }
+            if (CreatureExclusion.Has(character, Excluded.Modifiers)) { return; }
             string soulEaterKey = ModifierNames.SoulEater.ToString();
             CharacterCacheEntry cDetails = CompositeLazyCache.GetCacheEntry(character);
             Dictionary<string, ModifierType> mods = CompositeLazyCache.GetCreatureModifiers(character);

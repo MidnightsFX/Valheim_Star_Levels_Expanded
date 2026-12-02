@@ -2,6 +2,7 @@
 using PlayFab.EconomyModels;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -40,6 +41,8 @@ namespace StarLevelSystem.modules.Sizes {
                 if (__result.transform.parent != joint) { return; }
                 // Creatures only: SLS never resizes the other VisEquipment holders, such as armor stands.
                 if (__instance.TryGetComponent(out Character character) == false || character.IsPlayer()) { return; }
+                // The factor is read off the transform, so without this a creature another mod sized would get SLS's weapon scaling.
+                if (CreatureExclusion.Has(character, Excluded.Stats)) { return; }
                 float multiplier = CurrentScaleMultiplier(character.gameObject);
                 if (Mathf.Approximately(multiplier, 1f)) { return; }
                 __result.transform.localScale *= multiplier;
@@ -65,10 +68,12 @@ namespace StarLevelSystem.modules.Sizes {
                 CharacterCacheEntry cDetails = CompositeLazyCache.GetAndSetLocalCache(__instance);
                 //Logger.LogDebug($"Ragdoll created for {__instance.name} - cdetails? {cDetails != null} with level {__instance.m_level}");
                 if (__instance.m_level > 1 && cDetails != null) {
+                    Excluded excluded = CreatureExclusion.Get(__instance);
                     // The corpse is a networked object of its own. Its scale isn't synced and vanilla writes its own
                     // level tint to its ZDO, so what is set here is stored on that ZDO too, for every other peer's copy.
                     ZDO ragdollZdo = ragdoll.m_nview != null ? ragdoll.m_nview.GetZDO() : null;
-                    Vector3 size = __instance.m_nview.m_zdo.GetVec3(SLS_SIZE, Vector3.zero);
+                    // An excluded creature's SLS_SIZE can be left from before it was excluded, and need not be the size it died at.
+                    Vector3 size = (excluded & Excluded.Stats) == 0 ? __instance.m_nview.m_zdo.GetVec3(SLS_SIZE, Vector3.zero) : Vector3.zero;
                     if (size != Vector3.zero) {
                         // SLS_SIZE stores the creature's sized scale, not a bare multiplier. Divide by the
                         // creature's own reference scale to recover the multiplier before applying it to the
@@ -82,7 +87,7 @@ namespace StarLevelSystem.modules.Sizes {
                         ragdollZdo?.Set(SLS_SIZE, ragdoll.transform.localScale);
                     }
 
-                    ColorDef colorization = cDetails.Colorization;
+                    ColorDef colorization = (excluded & Excluded.Appearance) == 0 ? cDetails.Colorization : null;
                     if (colorization != null) {
                         Colorization.ApplyColorizationWithoutLevelEffects(ragdoll.gameObject, colorization);
                         if (ragdollZdo != null) {

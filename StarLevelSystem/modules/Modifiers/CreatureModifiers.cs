@@ -3,6 +3,7 @@ using StarLevelSystem.Data;
 using StarLevelSystem.modules.AnimationAndSpeed;
 using StarLevelSystem.modules.CreatureSetup;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.Sizes;
 using StarLevelSystem.modules.UI;
@@ -30,6 +31,7 @@ namespace StarLevelSystem.modules.Modifiers {
         public static void RunOnceModifierSetup(Character character, CharacterCacheEntry cacheEntry)
         {
             if (cacheEntry.CreatureModifiers == null || cacheEntry.RunOnceDone == true) { return; }
+            if (CreatureExclusion.Has(character, Excluded.Modifiers)) { return; }
             int appliedMods = 0;
             foreach (KeyValuePair<string, ModifierType> kvp in cacheEntry.CreatureModifiers)
             {
@@ -69,7 +71,7 @@ namespace StarLevelSystem.modules.Modifiers {
         }
 
         public static void SetupModifiers(Character character, CharacterCacheEntry cacheEntry, Dictionary<string, ModifierType> selectedMods) {
-            if (selectedMods == null) { return; }
+            if (selectedMods == null || CreatureExclusion.Has(character, Excluded.Modifiers)) { return; }
             int appliedMods = 0;
             foreach (KeyValuePair<string, ModifierType> kvp in selectedMods)
             {
@@ -194,6 +196,8 @@ namespace StarLevelSystem.modules.Modifiers {
 
         internal static string BuildCreatureLocalizableName(Character chara, Dictionary<string, ModifierType> modifiers) {
             if (chara.m_nview.IsValid() == false) { return chara.m_name; }
+            // Not null: a hud whose name is unresolved keeps rebuilding the creature's cache entry to find one.
+            if (CreatureExclusion.Has(chara, Excluded.Appearance)) { return chara.m_name; }
 
             // Most creatures carry no modifier, or only the "None" sentinel, which never adds to the name. This runs two
             // or three times per creature setup, so they skip the lists below.
@@ -273,18 +277,14 @@ namespace StarLevelSystem.modules.Modifiers {
         {
             Dictionary<string, ModifierType> creatureModifiers = new Dictionary<string, ModifierType>();
 
-            // A pinned boss phase gets nothing, required modifiers included (see BossPhases).
-            if (BossPhases.IsPinned(character)) {
-                creatureModifiers.Add(NoMods, ModifierType.Minor);
-                return creatureModifiers;
-            }
             // Switched off: nothing is rolled, and a modifier a config entry asks for by name is left out with the rest.
             if (ValConfig.EnableCreatureModifiers.Value == false) {
                 creatureModifiers.Add(NoMods, ModifierType.Minor);
                 return creatureModifiers;
             }
-            // A final boss aspect never splits: every copy would add a death explosion to the fight.
-            if (BossPhases.IsAspect(character)) {
+            // Neither splits: a split Aspect adds a death explosion and a second copy of the rest of the chain, and each
+            // copy of a split summoning phase would bring back its own final phase.
+            if (BossPhases.IsAspect(character) || BossPhases.IsSummoningPhase(character)) {
                 notAllowedModifiers = notAllowedModifiers != null ? new List<string>(notAllowedModifiers) : new List<string>();
                 notAllowedModifiers.Add(CreatureModifiersData.ModifierNames.Splitter.ToString());
             }
@@ -501,6 +501,10 @@ namespace StarLevelSystem.modules.Modifiers {
         {
             if (newModifier == NoMods || newModifier == string.Empty) {
                 Logger.LogDebug($"No modifier specified to add to {character.name}, skipping.");
+                return false;
+            }
+            if (CreatureExclusion.Has(character, Excluded.Modifiers)) {
+                Logger.LogDebug($"{character.name} is excluded from Star Level System's modifiers, so {newModifier} was not added.");
                 return false;
             }
             // Select major and minor based on creature whole config. A copy, as in RemoveCreatureModifier.

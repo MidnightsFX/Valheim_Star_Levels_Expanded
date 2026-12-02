@@ -85,7 +85,7 @@ Well have I got the configs for you.
 - [Distance, zone and region scaling](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#distance-zone-and-region-scaling) - raise level chances further from the center, or where the most creatures are killed. All off until you turn them on.
 - [Boss-conditional chances](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#boss-conditional-levelup-chances) - older biomes get harder as world bosses are defeated.
 - [Custom biomes and larger worlds](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#custom-biomes-and-larger-worlds) - biomes added by other mods work in every config file, and worlds resized by Expand World Size scale to their real size.
-- [The Deep North's final boss](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#the-deep-norths-final-boss) - the second phase stays as vanilla made it, since it can only be hurt by the explosions of the boss spirits it calls up.
+- [The Deep North's final boss](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#the-deep-norths-final-boss) - the second phase has the boss's stars, and each boss spirit it calls up takes an equal share of its health, so the last one always ends it.
 
 ### Nemesis System
 The Nemesis system is a configurable dungeon master that modifies the world around you, making things harder, easier or more interesting.
@@ -242,6 +242,7 @@ Once you are ready to install mods, they must be unzipped first and go into the 
   - Its `[Gathering]` and `[LootDrop]` multipliers apply to everything without an SLS loot table; trees, rocks, objects and creatures with their own SLS loot table drop exactly what that table says
 - Project Auga lays out the enemy health bars and boss bars itself, so with Auga installed SLS only adds its stars, modifier icons, evolve bar and health numbers to Auga's bars. `EnemyHealthbarScalarX`, `EnemyHealthbarScalarY`, `StackMultipleBossHealthbars`, `BossHealthbarSpacing`, `BossHudTopBuffer` and `BossHealthbarWidthPercent` do nothing then
 - Other UI mods can turn off any of SLS's enemy hud changes the same way through the API, and draw SLS's stars and evolve progress themselves (see the API documentation)
+- Valheim Community Patch's fix for Kall's second phase is turned off while SLS is installed, since SLS has its own (VCP logs a warning saying so)
 
 ## Contributions
 If you would like to donate, any amount is appreciated!

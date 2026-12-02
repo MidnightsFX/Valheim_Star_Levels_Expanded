@@ -1,7 +1,9 @@
 ﻿using HarmonyLib;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using System.Collections.Generic;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
@@ -21,9 +23,10 @@ namespace StarLevelSystem.Modifiers
             // Enum.ToString allocates, and this prefix runs for every hit on every character.
             static readonly string LifeLinkKey = ModifierNames.LifeLink.ToString();
 
-            public static void Prefix(Character __instance, HitData hit) {
-                // Players never carry modifiers; skip the lookup for every hit they take.
-                if (__instance == null || __instance.IsPlayer()) { return; }
+            public static void Prefix(Character __instance, HitData hit, bool __runOriginal) {
+                // Players never carry modifiers; skip the lookup for every hit they take. A hit another prefix dropped
+                // has nothing to share.
+                if (__runOriginal == false || __instance == null || __instance.IsPlayer()) { return; }
                 if (CompositeLazyCache.TryGetCreatureModifier(__instance, LifeLinkKey, out ModifierType lifeLinkType)) {
                     //Logger.LogDebug($"Lifelink triggered for {__instance.name}");
                     CreatureModConfig cfg = CreatureModifierOverrides.GetEffectiveConfig(__instance, LifeLinkKey, lifeLinkType);
@@ -83,12 +86,16 @@ namespace StarLevelSystem.Modifiers
             // A share sent to a creature that cannot take it is lost, because the boss's own hit is reduced
             // either way. That ruled out tames (they took the player's damage), creatures already dying or dead
             // (they ignore damage), and creatures the game treats as the boss's enemies. Health is read from the
-            // synced value, since only the owner of a dying creature marks it dead.
+            // synced value, since only the owner of a dying creature marks it dead. A creature another mod keeps out
+            // of SLS's modifiers takes no part in one. Nor does Kall's summoning phase: a share of an Aspect's death
+            // blast would count there as another Aspect's death.
             private static bool IsLinkTarget(Character candidate, Character boss) {
                 if (candidate.m_nview == null || candidate.m_nview.IsValid() == false) { return false; }
+                if (BossPhases.IsSummoningPhase(candidate)) { return false; }
                 if (candidate.IsTamed() || candidate.IsDead() || candidate.GetHealth() <= 0f) { return false; }
                 if (candidate.GetBaseAI() == null) { return false; }
-                return BaseAI.IsEnemy(candidate, boss) == false && BaseAI.IsEnemy(boss, candidate) == false;
+                if (BaseAI.IsEnemy(candidate, boss) || BaseAI.IsEnemy(boss, candidate)) { return false; }
+                return CreatureExclusion.Has(candidate, Excluded.Modifiers) == false;
             }
 
             // Sends the share to the target's owner the way vanilla Character.Damage does, without going through

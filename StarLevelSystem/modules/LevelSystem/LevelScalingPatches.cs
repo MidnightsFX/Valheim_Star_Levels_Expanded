@@ -15,6 +15,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                 // Players never get here: Player.OnDeath does not call the base method.
                 if (__instance.m_nview == null || __instance.m_nview.IsValid() == false || __instance.m_nview.IsOwner() == false) { return; }
                 if (__instance.IsTamed() || __instance.m_faction == Character.Faction.TrainingDummy) { return; }
+                if (Exclusion.CreatureExclusion.Has(__instance, Exclusion.Excluded.SpawnRules)) { return; }
                 ZoneScaleSystem.OnCreatureKilled(__instance.transform.position);
             }
         }
@@ -56,6 +57,8 @@ namespace StarLevelSystem.modules.LevelSystem {
             // Flushes this world's raid schedule and drops it, so world B does not start on world A's
             // cooldowns (the registry is static, and this component outlives a world change).
             Raids.RaidControl.OnWorldUnload();
+            // ZDOIDs repeat between worlds.
+            Exclusion.CreatureExclusion.OnWorldUnload();
             ConfigNetwork.ResetServerSyncState();
         }
 

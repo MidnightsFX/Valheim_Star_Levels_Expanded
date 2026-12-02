@@ -59,7 +59,7 @@ Raids also leave boss fights alone. A player within `RaidBossExclusionRange` (ma
 
 ## Where raid creatures come from
 
-A raid's creatures appear at random spots within 80% of its `EventRange`, never in water or lava, and never inside a player's base: the area around a workbench, fire, bed and the like that stops monsters spawning. Mods that enlarge that area, such as AzuWorkbenchTweaks, are respected. When a base leaves no room nearby the raid looks a little further out, and if it still finds none the raid is skipped.
+A raid's creatures appear at random spots within 80% of its `EventRange`, never in water or lava, and never inside a player's base: the area around a workbench, fire, bed and the like that stops monsters spawning. Mods that enlarge that area, such as AzuWorkbenchTweaks, are respected. When a base leaves no room nearby the raid looks a little further out, and if it still finds none the raid is skipped. Places another mod protects through the API get no raid creatures either, and a player standing in one is not picked for a raid.
 
 For servers with very large bases, turn on `RaidSpawnSearchGrowsPastBases` (main config, off by default). The search then keeps stepping outward until it finds room just past the base's edge. Creatures only move while they are within roughly 64-128m of a player, so the search stops there; a base that reaches further is raided from the furthest ground still in reach, inside the base. Either way, a raid's map area grows to cover wherever its creatures come from.
 

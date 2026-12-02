@@ -434,10 +434,20 @@ levels.
 
 ## The Deep North's final boss
 Kall Fimbulbringer is fought in three phases, each a separate creature. The second phase can only be hurt by the explosions
-of the seven boss spirits it calls up, one each as it dies, and those add up to exactly its health. So SLS leaves that part
-of the fight as vanilla made it:
+of the seven boss spirits it calls up, one each as it dies. Those explosions do the same damage however many stars the second
+phase has, so in vanilla a starred second phase (or one on a higher world level) outlives the last spirit and can never be
+killed. SLS changes that part of the fight:
 
-- The second phase (`FrozenKing_p2`) always stays at 0 stars, with no modifiers and its vanilla health, whatever the config says.
-- The spirits (`Aspect_*`) still roll stars and modifiers, but spawn rates and disabled spawns never clone or remove them,
-  they never roll Splitter, and one that kills a player is never turned into a Nemesis.
+- Each spirit killed takes an equal share of the second phase's health, and the last one always ends it, whatever its stars
+  and health.
+- The spirits only take damage from the players: their own explosions, the other spirits and anything else on Kall's side
+  leave them alone.
+- If no spirit is left near the second phase for a minute, as when one falls through the ground or another mod removes it,
+  the second phase ends on its own.
+- The second phase (`FrozenKing_p2`) has the first phase's stars and rolls its own modifiers, apart from Splitter.
+- The spirits still roll stars and modifiers, but spawn rates and disabled spawns never clone or remove them, they never
+  roll Splitter, and one that kills a player is never turned into a Nemesis.
 - The last phase comes back with the stars the first phase had.
+
+Valheim Community Patch has the same fix for the second phase. When both are installed SLS turns VCP's copy off, so every
+player runs SLS's, and VCP logs a warning saying so.

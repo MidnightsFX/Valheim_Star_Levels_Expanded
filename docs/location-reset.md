@@ -41,6 +41,9 @@ How it works:
   of the ground it resets, so a build elsewhere in the same chunk no longer holds it back.
   Protection is configurable per entry, so you can decide (for example) that a stray dropped item
   is preserved rather than blocking the reset.
+- **Other mods can protect their own places and objects** through the API. A reset leaves those
+  exactly as they are, without being held back by them, and its results count them in
+  `objectsProtectedByMod`.
 - `StartTemple` can never be reset. Boss altars are covered by the `BossAltars` group, which ships
   enabled with terrain reset on to undo the crater players dig around a summoning circle — set
   `Enabled: false` on that group to leave them alone.

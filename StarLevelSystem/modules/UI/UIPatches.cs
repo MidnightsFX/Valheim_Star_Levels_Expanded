@@ -2,6 +2,7 @@
 using Jotunn.Managers;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -135,8 +136,12 @@ namespace StarLevelSystem.modules.UI {
 
             public static void Postfix(EnemyHud __instance, Character c, bool __state) {
                 if (__state || __instance == null || c == null) { return; }
-                // non-bosses and players
                 __instance.m_huds.TryGetValue(c, out var value);
+                if (CreatureExclusion.Has(c, Excluded.Hud)) {
+                    if (value != null) { UIHudControl.RestoreVanillaStars(value); }
+                    return;
+                }
+                // non-bosses and players
                 if (!c.IsBoss()) {
                     // With SLS's stars turned off the hud's own level stars are left to vanilla (UpdateHudForAllLevels).
                     if (value != null && EnemyHudChanges.StarsOff == false) {
@@ -215,7 +220,7 @@ namespace StarLevelSystem.modules.UI {
 
             public static bool Prefix(Character __instance, ref string __result) {
                 CharacterCacheEntry cce = CompositeLazyCache.GetCacheEntry(__instance);
-                if (cce == null || cce.CreatureNameLocalizable == null) { return true; }
+                if (cce == null || cce.CreatureNameLocalizable == null || CreatureExclusion.Has(__instance, Excluded.Appearance)) { return true; }
                 HoverNameCache cache = hoverNameCache.GetOrCreateValue(__instance);
                 if (cache.Source != cce.CreatureNameLocalizable) {
                     cache.Source = cce.CreatureNameLocalizable;

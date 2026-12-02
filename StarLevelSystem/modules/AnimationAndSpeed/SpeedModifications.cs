@@ -1,5 +1,6 @@
 ﻿using Jotunn.Managers;
 using StarLevelSystem.common;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,6 +13,7 @@ namespace StarLevelSystem.modules.AnimationAndSpeed {
     internal static class SpeedModifications {
 
         internal static void ApplySpeedModifications(Character creature, CharacterCacheEntry cDetails) {
+            if (CreatureExclusion.Has(creature, Excluded.Stats)) { return; }
             // Every path that rewrites the stat dictionaries re-applies speed through here, so the attack speed
             // multiplier rebuilds from the new values on the next attack.
             InvalidateAttackSpeed(cDetails);

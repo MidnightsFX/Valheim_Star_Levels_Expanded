@@ -146,7 +146,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 info["locationHeldReason"] = "";
                 return;
             }
-            LocationGate.Verdict verdict = LocationGate.EvaluateFor(zone.Value, instance.m_location, proxy.GetPosition(),
+            LocationGate.Verdict verdict = LocationGate.EvaluateFor(zone.Value, instance.m_location, proxy,
                 entry, LocationResetConfigSnapshot.Capture(), false);
             info["locationScope"] = LocationGate.Describe(verdict);
             info["locationHeldReason"] = verdict.Reason ?? "";

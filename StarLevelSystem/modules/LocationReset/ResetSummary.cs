@@ -79,6 +79,7 @@ namespace StarLevelSystem.modules.LocationReset {
         internal int ContainersRefreshed;
         internal int TerrainReverted;
         internal int DoorsSealed;
+        internal int ObjectsProtectedByMod;
         // Net change, what of it was owed (missing content that came back), and the growth past that.
         internal int ZdoGrowth;
         internal int ZdoRestored;
@@ -102,6 +103,7 @@ namespace StarLevelSystem.modules.LocationReset {
             ContainersRefreshed += report.ContainersRefreshed;
             TerrainReverted += report.TerrainModificationsUndone;
             DoorsSealed += report.DoorsSealed;
+            ObjectsProtectedByMod += report.ObjectsProtectedByMod;
 
             // Same rule the sweep applies to its own cumulative figure: an adopted chunk is live,
             // so creatures spawn and items despawn between the two samples and that noise is not
@@ -163,6 +165,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 { "spawnErrors", report.SpawnErrors },
                 { "firstSpawnError", report.FirstSpawnError ?? "" },
                 { "terrain", report.TerrainModificationsUndone },
+                { "objectsProtectedByMod", report.ObjectsProtectedByMod },
                 { "adopted", report.ZoneAdopted },
             };
         }
@@ -231,6 +234,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 { "containersRefreshed", ContainersRefreshed },
                 { "terrainReverted", TerrainReverted },
                 { "doorsSealed", DoorsSealed },
+                { "objectsProtectedByMod", ObjectsProtectedByMod },
                 { "zdoGrowth", ZdoGrowth },
                 { "zdoRestored", ZdoRestored },
                 { "zdoDrift", ZdoDrift },
@@ -252,8 +256,9 @@ namespace StarLevelSystem.modules.LocationReset {
             if (LocationsInteriorOnly > 0) { notes.Add($"{LocationsInteriorOnly} interior only"); }
             if (LocationsWithSpawnErrors > 0) { notes.Add($"{LocationsWithSpawnErrors} with spawn errors"); }
             string rebuiltNotes = notes.Count > 0 ? $" ({string.Join(", ", notes)})" : "";
+            string kept = ObjectsProtectedByMod > 0 ? $", {ObjectsProtectedByMod} objects kept for other mods" : "";
             return $"Reset{target} complete: {ZonesReset} chunks reset ({ZonesAdopted} adopted while loaded), " +
-                $"{LocationsRebuilt} locations rebuilt{rebuiltNotes}, {ZonesBlocked} skipped as protected, " +
+                $"{LocationsRebuilt} locations rebuilt{rebuiltNotes}, {ZonesBlocked} skipped as protected{kept}, " +
                 $"{ZonesUngenerated} never generated, ZDO change {ZdoGrowth} ({ZdoRestored} restored, drift {ZdoDrift}).";
         }
     }

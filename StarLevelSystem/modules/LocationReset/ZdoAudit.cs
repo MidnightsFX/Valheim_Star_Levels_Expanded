@@ -18,16 +18,20 @@ namespace StarLevelSystem.modules.LocationReset {
             internal int DuplicatesFound;
             internal int DuplicatesRemoved;
             internal int ExtraTerrainCompilers;
+            internal int ProtectedByMod;
 
             public override string ToString() {
+                string kept = ProtectedByMod > 0 ? $", {ProtectedByMod} left because another mod protects them" : "";
                 return $"Scanned {ZonesScanned} zones: {DuplicatesFound} duplicate objects found, " +
-                       $"{DuplicatesRemoved} removed, {ExtraTerrainCompilers} surplus terrain compilers removed.";
+                       $"{DuplicatesRemoved} removed, {ExtraTerrainCompilers} surplus terrain compilers removed{kept}.";
             }
         }
 
         internal static AuditReport Run(Vector3 center, float radius, bool removeDuplicates) {
             AuditReport report = new AuditReport();
             if (ZDOMan.instance == null || ZoneSystem.instance == null) { return report; }
+            // KeptByMod tells creatures apart by these.
+            ZoneProtectionScan.BuildPrefabSets();
 
             Vector2s centerZone = ZoneSystem.GetZone(center);
             int span = Mathf.Max(0, Mathf.CeilToInt(radius / 64f));
@@ -86,6 +90,10 @@ namespace StarLevelSystem.modules.LocationReset {
             for (int i = 0; i < doomed.Count; i++) {
                 ZDO zdo = doomed[i];
                 if (zdo == null || zdo.IsValid() == false) { continue; }
+                if (ResetTargets.KeptByMod(zdo, null)) {
+                    report.ProtectedByMod++;
+                    continue;
+                }
                 if (zdo.IsOwner() == false) { zdo.SetOwner(ZDOMan.GetSessionID()); }
                 if (ZNetScene.instance != null && ZNetScene.instance.m_instances.TryGetValue(zdo, out ZNetView view) && view != null) {
                     ZNetScene.instance.Destroy(view.gameObject);

@@ -1,4 +1,5 @@
 ﻿using StarLevelSystem.common;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -29,6 +30,7 @@ namespace StarLevelSystem.modules.Damage {
         }
 
         public static void ForceUpdateDamageMod(Character creature, float increase_dmg_by) {
+            if (CreatureExclusion.Has(creature, Excluded.Stats)) { return; }
             // Default must match the reader in DamagePatches (GetFloat(SLS_DAMAGE_MODIFIER, 1)):
             // the value is a multiplier, so an unset key means 1, not 0.
             float current_dmg_bonus = creature.m_nview.GetZDO().GetFloat(SLS_DAMAGE_MODIFIER, 1f);
@@ -40,7 +42,7 @@ namespace StarLevelSystem.modules.Damage {
             // Everything below is a ZDO write, and RunCharacterSetup runs on every peer that loads the creature. Only
             // the owner writes: it is also the only one that reads these, when its creature attacks (DamagePatches).
             // A non-owner's write here also reset any SoulEater growth the owner had added on top of dmgmod.
-            if (creature.m_nview.IsOwner() == false) { return; }
+            if (creature.m_nview.IsOwner() == false || CreatureExclusion.Has(creature, Excluded.Stats)) { return; }
             //float per_level_mod = cDetails.CreaturePerLevelValueModifiers[CreaturePerLevelAttribute.DamagePerLevel];
             float dmgmod = cDetails.CreatureBaseValueModifiers[CreatureBaseAttribute.BaseDamage];
 

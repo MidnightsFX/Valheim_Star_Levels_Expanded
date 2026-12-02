@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections.Generic;
@@ -13,6 +14,25 @@ using static StarLevelSystem.common.DataObjects;
 
 namespace StarLevelSystem.modules.Loot {
     internal static class LootPatches {
+
+        // Whether the drop list being made right now belongs to a creature whose loot another mod leaves to vanilla
+        // (Excluded.Loot). Every death makes its list here, a ragdoll's in SaveLootList, so the delegates the transpiler
+        // below calls read it. DropItems stays SLS's: it drops the same list, only stacked and spread over frames.
+        internal static bool VanillaLoot;
+
+        [HarmonyPatch(typeof(CharacterDrop), nameof(CharacterDrop.GenerateDropList))]
+        [HarmonyPriority(Priority.First)]
+        public static class LootContext {
+            private static void Prefix(CharacterDrop __instance, out bool __state) {
+                __state = VanillaLoot;
+                VanillaLoot = CreatureExclusion.Has(__instance.m_character, Excluded.Loot);
+            }
+
+            // Restores rather than clears, and runs after every postfix (Lootbags reads it in one).
+            private static void Finalizer(bool __state) {
+                VanillaLoot = __state;
+            }
+        }
 
         [HarmonyPatch(typeof(CharacterDrop))]
         public static class DropItemsPerformancePatch {
@@ -31,8 +51,9 @@ namespace StarLevelSystem.modules.Loot {
         [HarmonyPriority(Priority.Last)]
         public static class ModifyLootPerLevelEffect {
             public static bool Prefix(ref List<KeyValuePair<GameObject, int>> __result, CharacterDrop __instance) {
-                // Passthrough for things that are not managed by SLS or that do not have characters attached to their drops
-                if (__instance.m_character == null) { return true; }
+                // Passthrough for things that are not managed by SLS, that do not have characters attached to their drops,
+                // or whose loot another mod leaves to vanilla
+                if (__instance.m_character == null || VanillaLoot) { return true; }
                 string name = Utils.GetPrefabName(__instance.m_character.gameObject);
                 // Logger.LogDebug($"Checking if character drop is managed by SLS {name}");
                 // Per-creature custom loot stored on the ZDO (e.g. nemesis spawns) replaces the global table for this instance.
@@ -93,14 +114,24 @@ namespace StarLevelSystem.modules.Loot {
                     new CodeMatch(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldc_I4_S),
                     new CodeMatch(OpCodes.Ble)
-                ).ThrowIfNotMatch("Unable to patch Character drop limit removal.")
-                .Advance(3).RemoveInstructions(2);
+                ).ThrowIfNotMatch("Unable to patch Character drop limit.");
+                // `if (amount > 100) { amount = 100; }` becomes `if (amount > 100) { amount = DropLimit(amount, 100); }`.
+                object amount = codeMatcher.Instruction.operand;
+                codeMatcher.Advance(3);
+                codeMatcher.InsertAndAdvance(new CodeInstruction(OpCodes.Ldloc_S, amount).MoveLabelsFrom(codeMatcher.Instruction))
+                    .Advance(1)
+                    .InsertAndAdvance(Transpilers.EmitDelegate(DropLimit));
 
                 return codeMatcher.Instructions();
             }
 
+            // Vanilla caps each drop's amount; SLS lifts the cap except for loot left to vanilla.
+            private static int DropLimit(int amount, int vanillaLimit) {
+                return VanillaLoot ? vanillaLimit : amount;
+            }
+
             private static bool OverrideLootScalingEnabler(bool defaultlootLevelMultiplier) {
-                if (ValConfig.ScaleAllLootByLevel.Value) { return true; }
+                if (ValConfig.ScaleAllLootByLevel.Value && VanillaLoot == false) { return true; }
                 return defaultlootLevelMultiplier;
             }
 
@@ -108,7 +139,7 @@ namespace StarLevelSystem.modules.Loot {
             // such as trophies. Overriding m_levelMultiplier alone left those at one, so ScaleAllLootByLevel clears
             // this gate too.
             private static bool OverrideLevelMultiplierNotAmount(bool levelMultiplierNotAmount) {
-                if (ValConfig.ScaleAllLootByLevel.Value) { return false; }
+                if (ValConfig.ScaleAllLootByLevel.Value && VanillaLoot == false) { return false; }
                 return levelMultiplierNotAmount;
             }
 
@@ -120,7 +151,7 @@ namespace StarLevelSystem.modules.Loot {
             // the chance by its own configurable ramp instead of the amount multiplier; every other
             // style keeps vanilla semantics (chance scales by the same multiplier as amounts).
             private static float ChanceScaleOverride(int amountMultiplier) {
-                if (LootStyles.SelectedLootFactor == LootFactorType.ChancePerLevel) {
+                if (LootStyles.SelectedLootFactor == LootFactorType.ChancePerLevel && VanillaLoot == false) {
                     return chancePerLevelChanceMultiplier;
                 }
                 return amountMultiplier;
@@ -135,6 +166,8 @@ namespace StarLevelSystem.modules.Loot {
                 // avoids a null deref inside SelectCharacterLootSettings.
                 if (character == null) { return 1; }
                 int char_level = character.GetLevel();
+                // Vanilla's multiplier, as the instructions this replaces compute it.
+                if (VanillaLoot) { return Mathf.Max(1, (int)Mathf.Pow(2f, char_level - 1)); }
                 LootStyles.SelectCharacterLootSettings(character, out DistanceLootModifier distance_bonus);
 
                 if (LootStyles.SelectedLootFactor == LootFactorType.ChancePerLevel) {

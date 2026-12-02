@@ -73,7 +73,8 @@ Only the machine that **owns** the creature writes its ZDO. A call from any othe
 there at once and is forwarded to the owner, which saves it a moment later. A creature nobody owns
 is taken by the calling machine first. The same holds for `SetCreatureLevel`,
 `AddModifierToTargetCreature`, `RemoveModifierFromTargetCreature`, `SetCreatureModifierConfig`,
-`ClearCreatureModifierConfig`, `ApplyCreatureUpdates` and `SetCreatureSpawnManaged`.
+`ClearCreatureModifierConfig`, `ApplyCreatureUpdates`, `SetCreatureSpawnManaged` and
+`SetCreatureExcluded`.
 
 Once the owner has saved a modifier from `AddModifierToTargetCreature`, every machine with the
 creature loaded, the owner included, rebuilds its stats, size and speed with the modifier, whatever
@@ -151,6 +152,177 @@ Call it in the frame you spawn the creature, since Star Level System's own setup
 `InitialDelayBeforeSetup` first. Call it again when the creature loads if it may have been spawned
 before your mod made this call. Guard on `SupportsSpawnManaged`: an older Star Level System returns
 `false`.
+
+A spawn-managed creature counts as `ExcludeSpawnRules` (see [Creature exclusion](#creature-exclusion)).
+To leave more of it to your mod, exclude it instead.
+
+---
+
+## Versions and guarantees
+
+`InstalledApiVersion` is `0` on a Star Level System from before the API was versioned and `1` from
+the release that added creature exclusion. `GetCapability(name)` returns the installed version of
+one guarantee, `0` when the installed Star Level System does not have it:
+
+| Constant | Version | What it guarantees |
+|---|---|---|
+| `CapCreatureExclusion` | 1 | [Creature exclusion](#creature-exclusion) |
+| `CapAreaProtection` | 1 | [Area protection](#area-and-object-protection) |
+| `CapObjectProtection` | 1 | [Object protection](#area-and-object-protection) |
+| `CapSpawnManaged` | 1 | [Creatures your mod spawns](#creatures-your-mod-spawns) |
+| `CapModifierConfig` | 1 | [Per-creature modifier values](#per-creature-modifier-values) |
+| `CapEnemyHud` | 1 | [Enemy huds and UI mods](#enemy-huds-and-ui-mods) |
+| `CapCustomBiomes` | 1 | [Custom biomes](#custom-biomes) |
+| `CapLocationReset` | 1 | [Location resets](#location-resets) |
+
+A capability's version only goes up when what it guarantees grows, and a guarantee is never
+narrowed under the same name. Check it once and rely on the section it names, instead of reviewing
+each Star Level System release:
+
+```csharp
+if (StarLevelSystem.API.GetCapability(StarLevelSystem.API.CapCreatureExclusion) >= 1) {
+	// Everything under "Creature exclusion" holds.
+}
+```
+
+`sls-api` on the console shows the installed version, every capability, and every mod that
+registered an exclusion or protection. `sls-api near` also lists the creatures within 20 m that are
+left to another mod, and which parts.
+
+## Creature exclusion
+
+Leaves chosen creatures, or chosen parts of them, to your mod. Combine the parts with `|`:
+
+| Value | Constant | Star Level System never... |
+|---|---|---|
+| 1 | `ExcludeLevel` | rolls, rerolls, clamps, raises (Evolve) or writes its level, or gives it one from a spawner, egg or parent. It keeps the level vanilla or your mod gives it. |
+| 2 | `ExcludeStats` | changes its health, the damage it deals or takes, its speed, attack speed or size, or its multiplayer scaling (vanilla's applies). Brings `ExcludeModifiers` with it, since modifiers act through stats. |
+| 4 | `ExcludeModifiers` | gives it modifiers or runs any: no effects, summons, splits, on-hit or on-death behaviour, and it is never a Life Link or Soul Eater partner. |
+| 8 | `ExcludeAppearance` | colours it or puts modifier names in its name. Vanilla's level tint shows. |
+| 16 | `ExcludeHud` | changes its enemy hud: vanilla's stars, and no Star Level System stars, icons, evolve bar, health numbers or bar size. |
+| 32 | `ExcludeLoot` | changes what it drops: vanilla's drop table, level multiplier and drop limit, on death and from its ragdoll. Star Level System still drops those items in stacks over a few frames, which changes no amounts. |
+| 64 | `ExcludeSpawnRules` | deletes or copies it, turns it into a Nemesis or removes it to make one, removes it in a location reset, or counts its death toward zone and region levels. |
+| 127 | `ExcludeAll` | any of the above. |
+
+Leaving out only some parts mixes the two: with `ExcludeLoot` alone, Star Level System still rolls
+the creature's level and vanilla's loot formula applies to it, doubling level-scaled drops per star
+up to vanilla's limit of 100 of each.
+
+### Choosing creatures
+
+Register a predicate from your plugin's `Awake`, on every machine (clients own most creatures):
+
+```csharp
+if (StarLevelSystem.API.GetCapability(StarLevelSystem.API.CapCreatureExclusion) >= 1) {
+	StarLevelSystem.API.RegisterCreatureExclusion(MyPlugin.PluginGUID,
+		creature => MyCreatures.IsOurs(creature) ? StarLevelSystem.API.ExcludeAll : 0);
+}
+```
+
+- Star Level System asks it once per creature per machine, in its own `Character.Awake` postfix,
+  before it changes anything about the creature. The creature's prefab, position and ZDO are there
+  to decide by. Return `0` for creatures that are not yours, and return quickly.
+- Every registered predicate is asked and their answers are combined.
+- The creature's owner saves a non-zero answer on the creature, so later loads, ownership changes and
+  machines without your mod all agree without asking again. An answer of `0` is not saved, so a
+  later load asks again.
+- A predicate that throws leaves the creature out of everything, and is logged once.
+
+Or decide for one creature, in the frame you spawn it:
+
+```csharp
+Character creature = Instantiate(prefab, position, rotation).GetComponent<Character>();
+int result = StarLevelSystem.API.SetCreatureExcluded(creature, StarLevelSystem.API.ExcludeLoot | StarLevelSystem.API.ExcludeHud);
+```
+
+- It replaces whatever was decided for that creature, a predicate's answer included. `0` hands the
+  creature back to Star Level System entirely, which then sets it up as it would a new one.
+- It is saved on the creature whichever machine calls it: a machine that does not own the creature
+  forwards the call to the owner, and sees the change once the owner's save reaches it.
+- It returns `ExcludeResultApplied`, or `ExcludeResultLate` when Star Level System had already set
+  the creature up: it then makes no further changes but keeps what it already did (its level,
+  stats, modifiers, colour). It never undoes. `ExcludeResultRefused` is a player, a creature that
+  is not networked, or a Star Level System too old to have this.
+
+### What else changes for an excluded part
+
+- Star Level System's own setters refuse it on every machine and return `false`: `SetCreatureLevel`
+  (Level), the stat setters and `ApplyCreatureUpdates` (Stats), the modifier calls (Modifiers) and
+  `SetCreatureColorization` (Appearance). So do `sls-creature-setlevel`, `sls-creature-setstat` and
+  `sls-mod-give`. The stat getters return `-1` or `null`, and `GetCreatureHudInfo` returns `null`
+  for `ExcludeHud`.
+- An admin's `sls-creature-killall` still removes an excluded creature: that is an admin's choice,
+  not one of Star Level System's rules.
+- Star Level System still does these to every creature, excluded or not:
+  - stamps every new object with the location that made it, for location resets, before any
+    decision exists;
+  - changes the minimum level of vanilla spawners, which every creature of that spawner shares;
+  - keeps levels at 1 or more and guards against invalid health values;
+  - fixes how Ulvs swim, on the prefab;
+  - the gold in a Frost Troll's remains, which a pickaxe breaks loose after the troll is gone, follows
+    its loot rules;
+  - another mod calling vanilla's multiplayer difficulty scale itself gets Star Level System's, since
+    vanilla passes only a position;
+  - its own creatures' attacks still work on an excluded one: a Frost creature still freezes it.
+
+### Asking
+
+```csharp
+// True when Star Level System leaves every part asked about alone. Cheap enough for every frame.
+bool ours = StarLevelSystem.API.IsExcluded(creature, StarLevelSystem.API.ExcludeLevel);
+int parts = StarLevelSystem.API.GetCreatureExclusion(creature);
+```
+
+`IsExcluded` reads without side effects and allocates nothing, on any machine and before Star Level
+System has set the creature up. The `ZDO` overload reads the saved decision of a creature that is
+not loaded. A level mod that steps aside for Star Level System can step aside only where
+`IsExcluded(creature, ExcludeLevel)` is false, and keep its own levels for the creatures another mod
+took back.
+
+## Area and object protection
+
+Keeps Star Level System out of places and saved objects your mod owns. Areas are asked about one
+purpose at a time:
+
+| Value | Constant | Star Level System does not, at that point... |
+|---|---|---|
+| 1 | `ProtectSpawns` | spawn creatures: remote and nearby Nemesis bosses, raid waves, spawn-rate copies, summons and splits. |
+| 2 | `ProtectRaidTargets` | pick a player standing there for a raid. |
+| 4 | `ProtectReset` | remove, refresh or place anything in a location reset, or revert terrain. |
+| 7 | `ProtectAll` | any of the above. |
+
+```csharp
+StarLevelSystem.API.RegisterAreaProtection(MyPlugin.PluginGUID,
+	(point, purpose) => MyInteriors.Contains(point));
+StarLevelSystem.API.RegisterObjectProtection(MyPlugin.PluginGUID,
+	zdo => zdo.GetBool(MyKeys.Grave));
+```
+
+- The area callback gets the full 3D point. The ground under an interior raised above it is a
+  different point, so outdoor behaviour carries on below. Star Level System's open-ground tests for
+  Nemesis bosses and raids look through a protected surface to the ground beneath it, and never
+  put a creature on a protected floor.
+- The object callback gets the ZDO alone, so it works for objects nobody has loaded. A location
+  reset never removes, refreshes (pickables, ore, container loot) or rewrites (door seals) an object
+  it protects, nor any object standing in an area protected with `ProtectReset`. A kept object no
+  longer holds a reset back, so everything around it still resets. When a rebuilt location would put
+  a copy where a kept object stands, the copy is removed instead.
+- Reset results count, in `objectsProtectedByMod`, the objects the reset would otherwise have
+  removed, refreshed or rewritten. A player's build it would never touch is not counted, even when
+  protection is what let the reset go ahead past it.
+- Register on every machine. The server asks about location resets, raid targets and where remote
+  Nemesis bosses go; the owning client asks about raid waves, a Nemesis boss appearing, nearby
+  Nemesis bosses, copies, summons and splits.
+- A location reset asks about every object it sweeps, so keep the callbacks quick and
+  allocation-free. With nothing registered, Star Level System skips them entirely.
+- A callback that throws counts as protecting, and is logged once.
+- Star Level System's own spawns (Nemesis placeholders, raid creatures, copies) are not covered by
+  object protection, but are never placed where an area protects against spawns.
+- `UnregisterProtection(sourceId)` removes both of your callbacks. `IsAreaProtected` and
+  `IsObjectProtected` ask every registered mod's callbacks.
+
+Guard on `SupportsAreaProtection`, or `GetCapability(CapAreaProtection)` and
+`GetCapability(CapObjectProtection)`.
 
 ---
 
@@ -473,6 +645,7 @@ only its interior would be rebuilt), `held` (nothing would be touched), or `none
 | `objectsCleared` / `objectsSpawned` / `vegetationObjects` | int | |
 | `pickablesRefreshed` / `mineRocksRefreshed` / `containersRefreshed` | int | |
 | `terrainReverted` / `doorsSealed` | int | |
+| `objectsProtectedByMod` | int | Objects the reset would have removed, refreshed or rewritten, left as they were because another mod protects them (see [Area and object protection](#area-and-object-protection)). Also in each `zones` entry |
 | `zdoGrowth` | int | Net world-object change |
 | `zdoRestored` | int | Of that, objects that were missing and came back: regrown vegetation, and location content beyond what was still standing |
 | `zdoDrift` | int | Growth past `zdoRestored`, never negative. A faithful restore is 0 |

@@ -6,6 +6,7 @@ using PlayFab.ClientModels;
 using Splatform;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections;
@@ -947,6 +948,10 @@ namespace StarLevelSystem.modules.Raids
         internal static List<RaidDefinition> GetValidRaidsForPlayer(Vector3 position, string playerPlatformID) {
             //Logger.LogDebug("Starting valid raid check");
             List<RaidDefinition> playerAvailableRaids = new List<RaidDefinition>();
+            if (WorldProtection.IsArea(position, Protect.RaidTargets)) {
+                Logger.LogRaid($"Player {playerPlatformID} stands where another mod keeps raids away; no raid is available to them.");
+                return playerAvailableRaids;
+            }
             //Logger.LogDebug("Base area check");
             int baseValue = GetPlayerBaseValue(position, playerPlatformID);
             bool inBase = baseValue > 0;
@@ -1287,7 +1292,7 @@ namespace StarLevelSystem.modules.Raids
         }
 
         // What, if anything, rules a point out as a raid spawn. Ground covers the spot itself: wrong biome, nothing to
-        // stand on, inside an object, under water or in lava. WorldBase is a spot only world-generated pieces claim
+        // stand on, inside an object, under water, in lava or protected by another mod. WorldBase is a spot only world-generated pieces claim
         // (Ashlands fortresses carry PlayerBase areas); PlayerBase is one inside a base a player built.
         private enum SpawnBlock { None, Ground, WorldBase, PlayerBase }
 
@@ -1306,7 +1311,7 @@ namespace StarLevelSystem.modules.Raids
 
             // Prevent spawns that are inside of objects
             float terrainHeight = point.y;
-            if (ZoneSystem.instance.FindFloor(new Vector3(point.x, point.y + 100f, point.z), out float solidHeight) == false) {
+            if (WorldProtection.FindSpawnFloor(new Vector3(point.x, point.y + 100f, point.z), out float solidHeight) == false) {
                 return SpawnBlock.Ground;
             }
             float terrainDiff = solidHeight - terrainHeight;
@@ -1317,6 +1322,11 @@ namespace StarLevelSystem.modules.Raids
             }
             if (terrainDiff > 0f) {
                 point.y = solidHeight;
+            }
+
+            if (WorldProtection.IsArea(point, Protect.Spawns)) {
+                Logger.LogRaid($"Spawn location is where another mod keeps spawns out, skipping. | {point}");
+                return SpawnBlock.Ground;
             }
 
             // Prevent water spawns

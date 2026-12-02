@@ -1,5 +1,6 @@
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.Sizes;
@@ -45,6 +46,7 @@ namespace StarLevelSystem.modules.CreatureSetup {
 
             ZDOID id = chara.GetZDOID();
             if (id == ZDOID.None) { return false; }
+            if ((CreatureExclusion.Get(chara) & Excluded.Setup) == Excluded.Setup) { return false; }
             if (InProgress.TryGetValue(id, out Character running) && ReferenceEquals(running, chara)) { return false; }
             InProgress[id] = chara;
 
@@ -89,8 +91,12 @@ namespace StarLevelSystem.modules.CreatureSetup {
         // to someone else, and the next client to load it claimed it again.
         private static IEnumerator ProcessEntry(Character chara, ZDOID id, int levelOverride, bool spawnMultiply, float delay, Dictionary<string, ModifierType> requiredModifiers, List<string> notAllowedModifiers) {
             try {
+            // At least to the next frame: with no delay this coroutine would otherwise run inside the creature's own
+            // Instantiate, before the mod spawning it could call SetCreatureExcluded.
             if (delay > 0f) {
                 yield return new WaitForSeconds(delay);
+            } else {
+                yield return null;
             }
 
             int maxAttempts = ValConfig.FallbackDelayBeforeCreatureSetup.Value;
@@ -123,8 +129,13 @@ namespace StarLevelSystem.modules.CreatureSetup {
                 // machine becomes the owner (the server assigns it, or anything else hands it over) takes the owner
                 // branch below and rolls. A creature that already carries a roll skips this, owned or not, and is set
                 // up from its ZDO at once.
+                // Excluded since it was queued, by its mod or its owner's saved decision reaching this machine.
+                Excluded excluded = CreatureExclusion.Get(chara);
+                if ((excluded & Excluded.Setup) == Excluded.Setup) { break; }
+
+                // An owner never rolls a creature whose level is left to another mod, so there is no roll to wait for.
                 bool isOwner = chara.m_nview.IsOwner();
-                if (isOwner == false && levelOverride <= 0 && AwaitsOwnerPass(chara, chara.m_nview.GetZDO())) {
+                if (isOwner == false && levelOverride <= 0 && (excluded & Excluded.Level) == 0 && AwaitsOwnerPass(chara, chara.m_nview.GetZDO())) {
                     ChargeFrameBudget(passStart);
                     awaitedOwner = true;
                     yield return AwaitRollPoll;

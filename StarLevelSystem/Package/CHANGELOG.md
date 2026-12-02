@@ -1,3 +1,16 @@
+**1.36.0**
+ ---
+ ```
+- Tame offspring now take their parent's current level immediately instead of waiting for the second frame setup
+- Kall's second phase now gets stars and modifiers, and each spirit killed takes an equal share of its health, so a starred Kall can always be beaten.
+- Kall's spirits no longer hurt each other, and his second phase ends on its own if its spirits are gone for a minute
+
+ API changes:
+- Other mods can now skip SLS leveling, scaling, color, loot changes, modifiers etc for specific creatures
+- Other mods can now protect their own places and saved objects from Nemesis bosses, raids and location resets
+- Mods can now check exactly what the installed version of the API guarantees.
+```
+
 **1.35.0**
  ---
  ```

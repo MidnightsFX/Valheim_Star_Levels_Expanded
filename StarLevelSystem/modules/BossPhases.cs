@@ -1,6 +1,9 @@
 using HarmonyLib;
-using System;
+using StarLevelSystem.modules.Exclusion;
+using System.Collections;
 using System.Collections.Generic;
+using UnityEngine;
+using ValheimCommunityPatch.API;
 using static StarLevelSystem.common.DataObjects;
 
 namespace StarLevelSystem.modules
@@ -8,47 +11,63 @@ namespace StarLevelSystem.modules
     // The Deep North's final boss is fought as three creatures. FrozenKing's death effects spawn FrozenKing_p2, and
     // FrozenKing_p2's spawn FrozenKing_p3, so each phase is a fresh ZDO that would roll its own level and modifiers.
     //
-    // Phase 2 is immune to every damage type but nonPlayer, and the only nonPlayer damage in the fight is the explosion
-    // each Aspect_* spirit makes when it dies: 1000 against phase 2's 7000 health, seven aspects in all. The aspects come
-    // in a fixed chain, each spawned by the death effects of the one before it. So phase 2 has to keep its vanilla
-    // health and every aspect has to die exactly once: a starred or healing phase 2, a cloned aspect, or one removed
-    // without dying leaves phase 2 alive and immune to everything the players can do.
+    // Phase 2 (the summoning phase) is immune to everything but nonPlayer damage, and the only nonPlayer damage in the
+    // fight is the blast each Aspect makes when it dies: a fixed 1000, spawned without an owner, from a chain of Aspects
+    // each spawned by the death effects of the one before. Stars and world level raise phase 2's health past what the
+    // blasts add up to, which left it immune for good, so here each Aspect's blast takes an equal share of its health.
     internal static class BossPhases
     {
-        // Held at level 1 with no modifiers and vanilla health, whatever the config says.
-        private static readonly HashSet<string> PinnedPrefabs = new HashSet<string>() { "FrozenKing_p2" };
-
-        // Each boss phase, and the phase its death effects spawn. The first phase's level is handed down the chain,
-        // past a pinned phase, so the boss comes back with the stars it started with.
+        // Each boss phase, and the phase its death effects spawn. The first phase's level is handed down the chain, so
+        // the boss comes back with the stars it started with.
         private static readonly Dictionary<string, string> NextPhase = new Dictionary<string, string>() {
             { "FrozenKing", "FrozenKing_p2" },
             { "FrozenKing_p2", "FrozenKing_p3" },
         };
 
-        private const string AspectPrefix = "Aspect_";
+        private const string PhaseOnePrefab = "FrozenKing";
+
+        // Valheim Community Patch's copy of this fix, which SLS turns off so every machine runs the same one: SLS is on
+        // every machine in the world, VCP need not be, and ownership of phase 2 and of each Aspect moves between players.
+        private const string CommunityPatchFixId = "KallAspectPhasePatch";
+
+        // VCP's key, so a fight saved while VCP ran the fix carries on here. On phase 2's ZDO, so a new owner carries
+        // on the count and every fight starts from zero.
+        private static readonly int KillsKey = "VCP_KallAspectKills".GetStableHashCode();
+
+        private const float RescueSeconds = 60f;
+
+        private static int summoningPhase;
+        private static readonly HashSet<int> Aspects = new HashSet<int>();
+        private static bool warned;
+        private static bool communityPatchFixOff;
 
         // Set only while a boss phase's OnDeath runs on its owner: vanilla instantiates the next phase inside it, and
         // that instance's Character.Awake runs there and then, before Instantiate returns.
         private static string pendingPhase;
         private static int pendingLevel;
 
-        internal static bool IsPinned(Character chara) {
-            return chara != null && PinnedPrefabs.Contains(Utils.GetPrefabName(chara.gameObject));
+        internal static bool IsAspect(Character chara) {
+            return Aspects.Contains(PrefabHash(chara));
         }
 
-        internal static bool IsAspect(Character chara) {
-            return chara != null && Utils.GetPrefabName(chara.gameObject).StartsWith(AspectPrefix, StringComparison.Ordinal);
+        internal static bool IsSummoningPhase(Character chara) {
+            return summoningPhase != 0 && PrefabHash(chara) == summoningPhase;
+        }
+
+        private static int PrefabHash(Character chara) {
+            ZNetView nview = chara != null ? chara.m_nview : null;
+            return nview != null && nview.IsValid() ? nview.GetZDO().GetPrefab() : 0;
         }
 
         // Called from the Character.Awake postfix, ahead of SLS's setup. Writes the level the next phase inherits onto
-        // its ZDO, which DetermineLevel then reads as a level already rolled. A pinned phase keeps level 1 and only
-        // holds the level for the phase after it. The phase was just instantiated on this machine, so this machine owns it.
+        // its ZDO, which DetermineLevel then reads as a level already rolled. The phase was just instantiated on this
+        // machine, so this machine owns it.
         internal static void TakeCarriedLevel(Character chara) {
             if (pendingPhase == null || chara == null || chara.m_nview == null || chara.m_nview.IsValid() == false || chara.m_nview.IsOwner() == false) { return; }
             if (Utils.GetPrefabName(chara.gameObject) != pendingPhase) { return; }
             ZDO zdo = chara.m_nview.GetZDO();
             zdo.Set(SLS_PHASE_LEVEL, pendingLevel);
-            if (IsPinned(chara) || zdo.GetInt(ZDOVars.s_level, 0) > 0) { return; }
+            if (zdo.GetInt(ZDOVars.s_level, 0) > 0) { return; }
             zdo.Set(ZDOVars.s_level, pendingLevel);
             chara.m_level = pendingLevel;
         }
@@ -60,6 +79,7 @@ namespace StarLevelSystem.modules
                 pendingPhase = null;
                 if (__instance == null || __instance.m_nview == null || __instance.m_nview.IsValid() == false || __instance.m_nview.IsOwner() == false) { return; }
                 if (NextPhase.TryGetValue(Utils.GetPrefabName(__instance.gameObject), out string next) == false) { return; }
+                if (CreatureExclusion.Has(__instance, Excluded.Level)) { return; }
                 int level = __instance.m_nview.GetZDO().GetInt(SLS_PHASE_LEVEL, 0);
                 if (level <= 0) { level = __instance.GetLevel(); }
                 pendingPhase = next;
@@ -70,6 +90,151 @@ namespace StarLevelSystem.modules
             private static void Finalizer() {
                 pendingPhase = null;
             }
+        }
+
+        // Followed through the prefabs rather than listed, so a rebalance of the summons carries over: phase 1's death
+        // effects hold phase 2 and the first summon projectile, then projectile, SpawnAbility, Aspect, and the
+        // projectiles in that Aspect's death effects.
+        [HarmonyPatch(typeof(ZNetScene), nameof(ZNetScene.Awake))]
+        public static class FindSummoningPhase {
+            private static void Postfix(ZNetScene __instance) {
+                summoningPhase = 0;
+                Aspects.Clear();
+
+                GameObject phaseOne = __instance.GetPrefab(PhaseOnePrefab);
+                Character king = phaseOne != null ? phaseOne.GetComponent<Character>() : null;
+                if (king != null) {
+                    HashSet<GameObject> seen = new HashSet<GameObject>();
+                    Stack<GameObject> pending = new Stack<GameObject>();
+
+                    foreach (EffectList.EffectData effect in king.m_deathEffects.m_effectPrefabs) {
+                        if (effect.m_prefab == null) { continue; }
+                        if (effect.m_prefab.GetComponent<Character>() != null) {
+                            summoningPhase = effect.m_prefab.name.GetStableHashCode();
+                        } else {
+                            pending.Push(effect.m_prefab);
+                        }
+                    }
+
+                    while (pending.Count > 0) {
+                        GameObject prefab = pending.Pop();
+                        if (prefab == null || seen.Add(prefab) == false) { continue; }
+
+                        Projectile projectile = prefab.GetComponent<Projectile>();
+                        if (projectile != null) {
+                            pending.Push(projectile.m_spawnOnHit);
+                            foreach (GameObject spawn in projectile.m_randomSpawnOnHit) { pending.Push(spawn); }
+                        }
+
+                        SpawnAbility ability = prefab.GetComponent<SpawnAbility>();
+                        if (ability != null && ability.m_spawnPrefab != null) {
+                            foreach (GameObject spawn in ability.m_spawnPrefab) { pending.Push(spawn); }
+                        }
+
+                        Character aspect = prefab.GetComponent<Character>();
+                        if (aspect != null) {
+                            Aspects.Add(prefab.name.GetStableHashCode());
+                            foreach (EffectList.EffectData effect in aspect.m_deathEffects.m_effectPrefabs) { pending.Push(effect.m_prefab); }
+                        }
+                    }
+                }
+
+                if (summoningPhase == 0 || Aspects.Count == 0) {
+                    summoningPhase = 0;
+                    Aspects.Clear();
+                    if (warned == false) {
+                        warned = true;
+                        Logger.LogWarning("Could not find Kall's summoning phase in the game data; a starred Kall may not leave his second phase.");
+                    }
+                    return;
+                }
+
+                Logger.LogDebug($"Kall's summoning phase has {Aspects.Count} Aspects.");
+                // Main thread, and long after every plugin's Awake, so VCP needs no BepInDependency to load first.
+                if (communityPatchFixOff == false) {
+                    communityPatchFixOff = true;
+                    CommunityPatchAPI.DisableFix(CommunityPatchFixId, "StarLevelSystem runs this fix itself, for its starred Kall");
+                }
+            }
+        }
+
+        // Kall's side (other Aspects, the Elder Aspect's roots, Kall, and minions summoned by modifiers) kills Aspects,
+        // which moves the fight on without the players. Priority.First, so later prefixes such as LifeLink see the hit
+        // dropped; dropping the whole RPC also drops the stagger, push and burning or poison it would have left.
+        [HarmonyPatch(typeof(Character), nameof(Character.RPC_Damage))]
+        public static class DropAspectFriendlyFire {
+            [HarmonyPriority(Priority.First)]
+            private static bool Prefix(Character __instance, HitData hit) {
+                if (Aspects.Count == 0 || hit == null || IsAspect(__instance) == false) { return true; }
+                // The friend test vanilla area attacks use.
+                Character attacker = hit.GetAttacker();
+                return attacker == null || attacker.IsPlayer() || BaseAI.IsEnemy(attacker, __instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(Character), nameof(Character.RPC_Damage))]
+        public static class AspectDeathTakesShare {
+            // Read before the original, which scales and resists the hit in place. Priority.Last, so a prefix that
+            // skips the hit is seen.
+            [HarmonyPriority(Priority.Last)]
+            private static void Prefix(Character __instance, HitData hit, bool __runOriginal, out bool __state) {
+                __state = __runOriginal && summoningPhase != 0 && hit != null && hit.HaveAttacker() == false &&
+                          hit.m_damage.m_nonPlayer > 0f && IsSummoningPhase(__instance) && __instance.m_nview.IsOwner();
+            }
+
+            // The game's own hit has landed first, so its damage number and effects stay; this only lowers health to the
+            // share. Runs even when the game dropped the hit during a cutscene.
+            private static void Postfix(Character __instance, bool __state) {
+                if (__state == false || __instance.IsDead() || __instance.m_nview.IsValid() == false) { return; }
+
+                ZDO zdo = __instance.m_nview.GetZDO();
+                int kills = zdo.GetInt(KillsKey) + 1;
+                zdo.Set(KillsKey, kills);
+
+                int total = Aspects.Count;
+                float health = __instance.GetHealth();
+                float share = kills >= total ? 0f : __instance.GetMaxHealth() * (1f - (float)kills / total);
+
+                Logger.LogDebug($"Kall's Aspect {kills} of {total} is dead; his health {health:0} -> {Mathf.Min(health, share):0}.");
+                if (health <= share) { return; }
+
+                // CheckDeath runs every owner tick, so zero health finishes the phase and spawns the next.
+                __instance.SetHealth(share);
+            }
+        }
+
+        // An Aspect killed while it rises drops its summon below the ground, and one removed by another mod never dies,
+        // so the chain can stop short and leave phase 2 immune.
+        [HarmonyPatch(typeof(Character), nameof(Character.Awake))]
+        public static class RescueSummoningPhase {
+            private static void Postfix(Character __instance) {
+                if (IsSummoningPhase(__instance)) { __instance.StartCoroutine(EndWithoutAspects(__instance)); }
+            }
+        }
+
+        // Counts on the owner only, so a new owner waits its own full time.
+        private static IEnumerator EndWithoutAspects(Character phase) {
+            WaitForSeconds wait = new WaitForSeconds(1f);
+            float lastSeen = Time.time;
+            while (true) {
+                yield return wait;
+                if (phase.m_nview.IsValid() == false || phase.m_nview.IsOwner() == false || AspectLoaded()) {
+                    lastSeen = Time.time;
+                    continue;
+                }
+                if (Time.time - lastSeen < RescueSeconds || phase.IsDead() || phase.GetHealth() <= 0f) { continue; }
+
+                Logger.LogInfo($"No Aspect of Kall's has been near for {RescueSeconds:0} seconds; ending his summoning phase.");
+                phase.SetHealth(0f);
+                yield break;
+            }
+        }
+
+        private static bool AspectLoaded() {
+            foreach (Character chara in Character.GetAllCharacters()) {
+                if (IsAspect(chara)) { return true; }
+            }
+            return false;
         }
     }
 }

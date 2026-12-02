@@ -1,9 +1,42 @@
 ﻿using HarmonyLib;
 using StarLevelSystem.common;
+using StarLevelSystem.modules.Exclusion;
 using UnityEngine;
 
 namespace StarLevelSystem.modules
 {
+    // Vanilla hands the difficulty scales only a position. Character.RPC_Damage asks for its attacker's and
+    // Character.ApplyDamage for the creature hit, so those two note whether that creature's stats are left to another
+    // mod, and the scale patches below then let vanilla answer.
+    internal static class DifficultyScaleSubject {
+        internal static bool StatsExcluded;
+
+        [HarmonyPatch(typeof(Character), nameof(Character.RPC_Damage))]
+        public static class Attacker {
+            private static void Prefix(HitData hit, out bool __state) {
+                __state = StatsExcluded;
+                StatsExcluded = hit != null && CreatureExclusion.Has(hit.GetAttacker(), Excluded.Stats);
+            }
+
+            // Restores rather than clears: ApplyDamage runs inside RPC_Damage.
+            private static void Finalizer(bool __state) {
+                StatsExcluded = __state;
+            }
+        }
+
+        [HarmonyPatch(typeof(Character), nameof(Character.ApplyDamage))]
+        public static class Target {
+            private static void Prefix(Character __instance, out bool __state) {
+                __state = StatsExcluded;
+                StatsExcluded = CreatureExclusion.Has(__instance, Excluded.Stats);
+            }
+
+            private static void Finalizer(bool __state) {
+                StatsExcluded = __state;
+            }
+        }
+    }
+
     // Both patches replace vanilla's per-player difficulty outright: with SLS's scaling off a group faces solo creatures.
     // Valheim Plus's [Game] difficulty scales, when that section is on, multiply onto SLS's result (or stand alone while
     // SLS's is off) by vanilla's own formulas, since V+ only applies them by feeding the vanilla ones this skips.
@@ -11,6 +44,7 @@ namespace StarLevelSystem.modules
         [HarmonyPatch(typeof(Game), nameof(Game.GetDifficultyDamageScalePlayer))]
         public static class PatchPerPlayerDamageScaling {
             public static bool Prefix(Game __instance, Vector3 pos, ref float __result) {
+                if (DifficultyScaleSubject.StatsExcluded) { return true; }
                 __result = 1f;
                 bool slsScaling = ValConfig.EnableMultiplayerEnemyDamageScaling.Value;
                 bool valheimPlus = Compatibility.TryGetValheimPlusDifficulty(out float valheimPlusDamagePerPlayer, out _);
@@ -37,6 +71,7 @@ namespace StarLevelSystem.modules
         [HarmonyPatch(typeof(Game), nameof(Game.GetDifficultyDamageScaleEnemy))]
         public static class PatchPerPlayerDamageScaling {
             public static bool Prefix(Game __instance, Vector3 pos, ref float __result) {
+                if (DifficultyScaleSubject.StatsExcluded) { return true; }
                 __result = 1f;
                 bool slsScaling = ValConfig.EnableMultiplayerEnemyHealthScaling.Value;
                 bool valheimPlus = Compatibility.TryGetValheimPlusDifficulty(out _, out float valheimPlusHealthPerPlayer);

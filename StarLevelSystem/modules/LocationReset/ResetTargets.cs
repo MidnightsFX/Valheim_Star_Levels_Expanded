@@ -1,5 +1,6 @@
 ﻿using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
@@ -48,22 +49,22 @@ namespace StarLevelSystem.modules.LocationReset {
 
                 if (cfg.RefreshPickables && ZoneProtectionScan.PickableHashes.Contains(prefab)) {
                     if (DueForRefresh(zone, prefab, cfg, force, report) == false) { report.PickablesNotDue++; continue; }
-                    if (RefreshPickable(zdo)) { report.PickablesRefreshed++; timers = NoteRefreshed(timers, prefab); }
+                    if (RefreshPickable(zdo, report)) { report.PickablesRefreshed++; timers = NoteRefreshed(timers, prefab); }
                     continue;
                 }
                 if (cfg.RefreshMineRocks && ZoneProtectionScan.MineRock5Hashes.Contains(prefab)) {
                     if (DueForRefresh(zone, prefab, cfg, force, report) == false) { report.MineRocksNotDue++; continue; }
-                    if (RefreshMineRock5(zdo)) { report.MineRocksRefreshed++; timers = NoteRefreshed(timers, prefab); }
+                    if (RefreshMineRock5(zdo, report)) { report.MineRocksRefreshed++; timers = NoteRefreshed(timers, prefab); }
                     continue;
                 }
                 if (cfg.RefreshMineRocks && ZoneProtectionScan.MineRockAreaCounts.ContainsKey(prefab)) {
                     if (DueForRefresh(zone, prefab, cfg, force, report) == false) { report.MineRocksNotDue++; continue; }
-                    if (RefreshMineRock(zdo, prefab)) { report.MineRocksRefreshed++; timers = NoteRefreshed(timers, prefab); }
+                    if (RefreshMineRock(zdo, prefab, report)) { report.MineRocksRefreshed++; timers = NoteRefreshed(timers, prefab); }
                     continue;
                 }
                 if (cfg.RefreshContainerLoot && ZoneProtectionScan.containerHashes.Contains(prefab)) {
                     if (DueForRefresh(zone, prefab, cfg, force, report) == false) { report.ContainersNotDue++; continue; }
-                    if (RefreshContainerLoot(zdo)) { report.ContainersRefreshed++; timers = NoteRefreshed(timers, prefab); }
+                    if (RefreshContainerLoot(zdo, report)) { report.ContainersRefreshed++; timers = NoteRefreshed(timers, prefab); }
                 }
             }
 
@@ -184,8 +185,9 @@ namespace StarLevelSystem.modules.LocationReset {
         // complete restore: Pickable.Awake reads both keys and re-enables m_hideWhenPicked itself.
         // Pickables with no m_hideWhenPicked destroy their ZDO on pick, so they are never seen here
         // and are handled by Tier 2 instead.
-        private static bool RefreshPickable(ZDO zdo) {
+        private static bool RefreshPickable(ZDO zdo, ZoneResetReport report) {
             if (zdo.GetBool(ZDOVars.s_picked, false) == false) { return false; }
+            if (KeptByMod(zdo, report)) { return false; }
             TakeOwnership(zdo);
             zdo.Set(ZDOVars.s_picked, false);
             zdo.Set(ZDOVars.s_pickedTime, 0L);
@@ -194,9 +196,10 @@ namespace StarLevelSystem.modules.LocationReset {
 
         // MineRock5 packs every hit area's health into one base64 string. LoadHealth only applies it
         // when the string is non-empty, so blanking it restores each area to its prefab default.
-        private static bool RefreshMineRock5(ZDO zdo) {
+        private static bool RefreshMineRock5(ZDO zdo, ZoneResetReport report) {
             string health = zdo.GetString(ZDOVars.s_health, "");
             if (string.IsNullOrEmpty(health)) { return false; }
+            if (KeptByMod(zdo, report)) { return false; }
             TakeOwnership(zdo);
             zdo.Set(ZDOVars.s_health, "");
             return true;
@@ -204,7 +207,7 @@ namespace StarLevelSystem.modules.LocationReset {
 
         // Old-style MineRock keeps one float per hit area. Write explicit full health rather than
         // removing the keys, because ZDO.RemoveFloat does not bump the data revision.
-        private static bool RefreshMineRock(ZDO zdo, int prefabHash) {
+        private static bool RefreshMineRock(ZDO zdo, int prefabHash, ZoneResetReport report) {
             if (ZoneProtectionScan.MineRockAreaCounts.TryGetValue(prefabHash, out int areas) == false) { return false; }
             ZoneProtectionScan.MineRockBaseHealth.TryGetValue(prefabHash, out float baseHealth);
             if (baseHealth <= 0f) { return false; }
@@ -218,7 +221,11 @@ namespace StarLevelSystem.modules.LocationReset {
             for (int area = 0; area < areas; area++) {
                 string key = "Health" + area.ToString();
                 if (zdo.GetFloat(key, fullHealth) >= fullHealth) { continue; }
-                if (changed == false) { TakeOwnership(zdo); changed = true; }
+                if (changed == false) {
+                    if (KeptByMod(zdo, report)) { return false; }
+                    TakeOwnership(zdo);
+                    changed = true;
+                }
                 zdo.Set(key, fullHealth);
             }
             return changed;
@@ -226,9 +233,10 @@ namespace StarLevelSystem.modules.LocationReset {
 
         // Re-roll a container's default loot. Only ever applied to containers with no creator, so a
         // player's chest is never touched even if the category action was relaxed.
-        private static bool RefreshContainerLoot(ZDO zdo) {
+        private static bool RefreshContainerLoot(ZDO zdo, ZoneResetReport report) {
             if (zdo.GetLong(ZDOVars.s_creator, 0L) != 0L) { return false; }
             if (zdo.GetBool(ZDOVars.s_addedDefaultItems, false) == false) { return false; }
+            if (KeptByMod(zdo, report)) { return false; }
             TakeOwnership(zdo);
             zdo.Set(ZDOVars.s_addedDefaultItems, false);
             return true;
@@ -335,7 +343,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 // deleted again on the spot. A server ignoring wood_floor and woodwall so abandoned
                 // decking could not freeze its chunks got every world house rebuilt without walls or
                 // floors, once per cycle, for as long as the config stood.
-                if (plan != null) { report.IgnoredPiecesCleared += SweepIgnoredPieces(zone); }
+                if (plan != null) { report.IgnoredPiecesCleared += SweepIgnoredPieces(zone, report); }
 
                 // Vanilla's own ordering: locations first so vegetation sees the fresh clear areas.
                 // Always called, even with no location work, so the chunk record says what the
@@ -581,6 +589,12 @@ namespace StarLevelSystem.modules.LocationReset {
                 report.RecordLocation(entry.Name, ZoneResetReport.LocationOutcome.NoProxy);
                 return;
             }
+            // Ahead of the stamps below, which write the proxy; the gate holds such a location as well.
+            if (KeptByMod(proxy, report)) {
+                report.LocationHeldReason = LocationGate.KeptByModReason;
+                report.RecordLocation(entry.Name, ZoneResetReport.LocationOutcome.Held);
+                return;
+            }
 
             if (force == false) {
                 // Per-location timer rides on the proxy ZDO so it survives even if the state file is lost.
@@ -615,7 +629,7 @@ namespace StarLevelSystem.modules.LocationReset {
             // dungeon in that time. Capped by the pre-flight answer, which is what the zone was loaded
             // for -- a Full reset needs neighbour chunks for its terrain that a narrower pre-flight
             // never brought up.
-            LocationGate.Verdict verdict = LocationGate.EvaluateFor(zone, instance.m_location, position, entry, cfg, force);
+            LocationGate.Verdict verdict = LocationGate.EvaluateFor(zone, instance.m_location, proxy, entry, cfg, force);
             LocationGate.Scope scope = verdict.Scope;
             string heldReason = verdict.Reason;
             bool heldTransient = verdict.Transient;
@@ -636,7 +650,7 @@ namespace StarLevelSystem.modules.LocationReset {
 
             // Boss altars and similar: undo the crater players dug, leave the location itself alone.
             if (entry.Mode == LocationResetMode.TerrainOnly) {
-                int undone = ResetTerrainLive(zone, extraZones, position, terrainRadius);
+                int undone = ResetTerrainLive(zone, extraZones, position, terrainRadius, report);
                 TakeOwnership(proxy);
                 proxy.Set(DataObjects.SLS_LOC_RESET, LocationResetState.Now);
                 report.RecordLocation(entry.Name, ZoneResetReport.LocationOutcome.TerrainOnly);
@@ -658,7 +672,7 @@ namespace StarLevelSystem.modules.LocationReset {
             // whole location and drop the fresh half that is not wanted -- but this flag has always
             // meant "leave the location alone", and admins who set it expect exactly that.
             if (entry.ResetInterior == false && hasInterior) {
-                if (entry.ResetTerrain) { report.TerrainModificationsUndone += ResetTerrainLive(zone, extraZones, position, terrainRadius); }
+                if (entry.ResetTerrain) { report.TerrainModificationsUndone += ResetTerrainLive(zone, extraZones, position, terrainRadius, report); }
                 TakeOwnership(proxy);
                 proxy.Set(DataObjects.SLS_LOC_RESET, LocationResetState.Now);
                 report.RecordLocation(entry.Name, ZoneResetReport.LocationOutcome.InteriorPreserved);
@@ -697,7 +711,7 @@ namespace StarLevelSystem.modules.LocationReset {
             // next pass retries -- clearing and rebuilding are one operation, never two.
             if (cleared < 0) { return; }
             if (entry.ResetTerrain && interiorOnly == false) {
-                report.TerrainModificationsUndone += ResetTerrainLive(zone, extraZones, position, terrainRadius);
+                report.TerrainModificationsUndone += ResetTerrainLive(zone, extraZones, position, terrainRadius, report);
             }
 
             int seed = WorldGenerator.instance.GetSeed() + (zone.x * 4271) + (zone.y * 9187);
@@ -743,15 +757,16 @@ namespace StarLevelSystem.modules.LocationReset {
             // of a surface that was left standing, and goes straight back out. What remains in fresh
             // is the interior alone, which is also all RejectSparedDuplicates should judge.
             if (interiorOnly) { report.SurfaceDiscarded = DiscardSurfaceCopies(fresh); }
+            if (WorldProtection.AnyAreas) { DiscardProtectedCopies(fresh, report); }
 
-            report.SparedDuplicatesRemoved = RejectSparedDuplicates(zone, fresh, ownerKey);
+            report.SparedDuplicatesRemoved = RejectSparedDuplicates(zone, fresh, ownerKey, report);
 
             if (interiorOnly) {
                 // The surface was left standing, so its proxy stays the location's identity and
                 // timestamp carrier. The copy SpawnLocation made went out with the rest above.
                 TakeOwnership(proxy);
                 proxy.Set(DataObjects.SLS_LOC_RESET, LocationResetState.Now);
-                report.DoorsSealed = SealKeyedDoors(zone, position, exteriorRadius, skyOnly: true);
+                report.DoorsSealed = SealKeyedDoors(zone, position, exteriorRadius, skyOnly: true, report);
                 report.LocationHeldReason = heldReason;
                 report.RecordLocation(entry.Name, ZoneResetReport.LocationOutcome.InteriorRebuilt);
                 report.LocationCleared = cleared;
@@ -787,7 +802,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 proxy.Set(DataObjects.SLS_LOC_RESET, LocationResetState.Now);
             }
 
-            report.DoorsSealed = SealKeyedDoors(zone, position, exteriorRadius, skyOnly: false);
+            report.DoorsSealed = SealKeyedDoors(zone, position, exteriorRadius, skyOnly: false, report);
             report.RecordLocation(entry.Name, ZoneResetReport.LocationOutcome.Rebuilt);
             report.LocationCleared = cleared;
             // The fresh copy is the pristine location, RandomSpawn rolls and all, so whatever it has
@@ -810,6 +825,7 @@ namespace StarLevelSystem.modules.LocationReset {
             if (LocationResetData.HardBlockedLocations.Contains(entry.Name)) { return false; }
             ZDO proxy = FindLocationProxy(zone, instance.m_location.Hash);
             if (proxy == null || proxy.GetLong(DataObjects.SLS_LOC_RESET, 0L) > 0L) { return false; }
+            if (KeptByMod(proxy, report)) { return false; }
 
             TakeOwnership(proxy);
             proxy.Set(DataObjects.SLS_LOC_RESET, LocationResetState.Now);
@@ -893,12 +909,14 @@ namespace StarLevelSystem.modules.LocationReset {
         // The FRESH copy wins here and the survivor is destroyed, which is the opposite of the
         // vegetation replay's rule. Deliberate: a location reset exists to restore pristine content,
         // so the pristine copy is the one to keep, while a vegetation replay is re-placing nodes that
-        // never went away and must leave the originals standing.
+        // never went away and must leave the originals standing. A survivor another mod keeps is the
+        // exception: it stays, and the fresh copy goes. That includes one carrying our stamp, which the
+        // clear left for that mod rather than failed to take.
         //
         // Same 0.25m XZ epsilon and the same consume-the-match rule as TryConsumeSurvivingNodeAt, for
         // the same reasons: SnapToGround rewrites y after placement while X and Z are exact, and
         // without consuming, one survivor could absorb two fresh copies and leave a real duplicate.
-        private static int RejectSparedDuplicates(Vector2s zone, List<ZDO> fresh, long ownerKey) {
+        private static int RejectSparedDuplicates(Vector2s zone, List<ZDO> fresh, long ownerKey, ZoneResetReport report) {
             if (ZDOMan.instance == null || fresh.Count == 0) { return 0; }
 
             HashSet<ZDO> spawned = new HashSet<ZDO>(fresh);
@@ -918,7 +936,7 @@ namespace StarLevelSystem.modules.LocationReset {
                         if (zdo.GetLong(ZDOVars.s_creator, 0L) != 0L) { continue; }
                         // Anything still carrying our stamp is a clear that failed, not a duplicate.
                         // Destroying it here would hide that; leave it for the ZDO drift accounting.
-                        if (LocationOwnership.IsOwnedBy(zdo, ownerKey)) { continue; }
+                        if (LocationOwnership.IsOwnedBy(zdo, ownerKey) && report.HasKept(zdo) == false) { continue; }
 
                         if (survivors.TryGetValue(zdo.m_prefab, out List<ZDO> list) == false) {
                             list = new List<ZDO>();
@@ -959,7 +977,13 @@ namespace StarLevelSystem.modules.LocationReset {
                 // Order is irrelevant, so swap-remove rather than shuffling the tail down.
                 nodes[best] = nodes[nodes.Count - 1];
                 nodes.RemoveAt(nodes.Count - 1);
-                DestroyZdo(survivor);
+                if (KeptByMod(survivor, report)) {
+                    DestroyZdo(copy);
+                    // Out of the drift accounting's count of what the rebuild placed.
+                    fresh[i] = null;
+                } else {
+                    DestroyZdo(survivor);
+                }
                 removed++;
             }
             return removed;
@@ -1000,13 +1024,13 @@ namespace StarLevelSystem.modules.LocationReset {
         // only sanctioned way to call TerrainResetter from the sweep. Synchronous by design: yielding
         // between create and destroy would let ZNetScene's 30Hz reaper tear the objects out from under
         // us mid-reset.
-        private static int ResetTerrainLive(Vector2s zone, List<Vector2s> extraZones, Vector3 position, float radius) {
+        private static int ResetTerrainLive(Vector2s zone, List<Vector2s> extraZones, Vector3 position, float radius, ZoneResetReport report) {
             List<Vector2s> zones = TerrainZonesFor(zone, extraZones);
             for (int i = 0; i < zones.Count; i++) { ZoneLoader.KeepAlive(zones[i]); }
 
             List<ZNetView> terrainObjects = ZoneLoader.CreateTerrainObjects(zones);
             try {
-                return TerrainResetter.Reset(position, radius);
+                return TerrainResetter.Reset(position, radius, report);
             } finally {
                 ZoneLoader.DestroyTerrainObjects(terrainObjects);
             }
@@ -1130,7 +1154,7 @@ namespace StarLevelSystem.modules.LocationReset {
 
             // Before CollectSpawnedCreatures, so a spawner picked up here has its creature taken with
             // it by that pass rather than being orphaned.
-            report.SpawnersRemoved = CollectStraySpawners(center, rotation, location, doomed, clearSurface, clearSky);
+            report.SpawnersRemoved = CollectStraySpawners(center, rotation, location, doomed, clearSurface, clearSky, report);
 
             CollectSpawnedCreatures(zone, doomed, report);
 
@@ -1165,7 +1189,7 @@ namespace StarLevelSystem.modules.LocationReset {
         //
         // skyOnly for an interior-only rebuild: the Sunken Crypt gate stands on the surface, which that
         // mode leaves exactly as it was, open gate included.
-        private static int SealKeyedDoors(Vector2s zone, Vector3 center, float exteriorRadius, bool skyOnly) {
+        private static int SealKeyedDoors(Vector2s zone, Vector3 center, float exteriorRadius, bool skyOnly, ZoneResetReport report) {
             if (ZDOMan.instance == null || ZoneProtectionScan.KeyedDoorHashes.Count == 0) { return 0; }
 
             int resealed = 0;
@@ -1188,6 +1212,7 @@ namespace StarLevelSystem.modules.LocationReset {
                         }
 
                         if (zdo.GetInt(ZDOVars.s_state, 0) == 0) { continue; }
+                        if (KeptByMod(zdo, report)) { continue; }
                         TakeOwnership(zdo);
                         zdo.Set(ZDOVars.s_state, 0);
                         resealed++;
@@ -1231,7 +1256,7 @@ namespace StarLevelSystem.modules.LocationReset {
         // ZDO, so the replacement fires again while the original's creature is still standing.
         private static int CollectStraySpawners(Vector3 center, Quaternion rotation,
                                                 ZoneSystem.ZoneLocation location, List<ZDO> doomed,
-                                                bool clearSurface, bool clearSky) {
+                                                bool clearSurface, bool clearSky, ZoneResetReport report) {
             List<SpawnerChild> children = SpawnerChildrenFor(location);
             if (children == null || children.Count == 0) { return 0; }
 
@@ -1243,6 +1268,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 // FindZdoAt matches XZ only, so the side is checked on what it found.
                 bool inSky = hit.GetPosition().y > ZoneProtectionScan.SkyThreshold;
                 if (inSky ? clearSky == false : clearSurface == false) { continue; }
+                if (KeptByMod(hit, report)) { continue; }
                 doomed.Add(hit);
                 found++;
             }
@@ -1380,7 +1406,8 @@ namespace StarLevelSystem.modules.LocationReset {
             return false;
         }
 
-        // SurvivesInteriorClear restates this method's verdict for a sky object; keep the two in step.
+        // SurvivesInteriorClear restates this method's verdict for a sky object, all but what another mod
+        // keeps, which LocationGate asks about itself; keep the two in step.
         private static void CollectClearable(Vector2s sector, Vector2s locationZone, Vector3 center,
                                              float exteriorRadius, bool clearSurface, bool clearSky,
                                              LocationResetData.ResolvedResetEntry entry, long ownerKey,
@@ -1408,6 +1435,7 @@ namespace StarLevelSystem.modules.LocationReset {
                     bool ownedInSky = OriginOf(zdo).y > ZoneProtectionScan.SkyThreshold;
                     if (ownedInSky ? clearSky == false : clearSurface == false) { continue; }
                     if (ShouldPreserveOwned(zdo, entry)) { continue; }
+                    if (KeptByMod(zdo, report)) { continue; }
                     doomed.Add(zdo);
                     report.OwnedCleared++;
                     continue;
@@ -1463,6 +1491,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 }
 
                 if (ShouldPreserve(zdo, entry)) { continue; }
+                if (KeptByMod(zdo, report)) { continue; }
 
                 doomed.Add(zdo);
             }
@@ -1520,8 +1549,8 @@ namespace StarLevelSystem.modules.LocationReset {
 
                 ZDO spawned = ZDOMan.instance.GetZDO(spawnedId);
                 if (spawned == null || spawned.IsValid() == false) { continue; }
-                if (IsPlayer(spawned) || IsTamed(spawned)) { continue; }
                 if (doomed.Contains(spawned)) { continue; }
+                if (IsProtectedLiving(spawned, report)) { continue; }
 
                 doomed.Add(spawned);
             }
@@ -1529,14 +1558,30 @@ namespace StarLevelSystem.modules.LocationReset {
             // Everything vanilla's single connection cannot express: a SpawnArea nest's whole brood, a
             // TriggerSpawner's ambush, and any of them that wandered out of the swept block. See
             // SpawnerLinks -- this runs after the vanilla follow so the two cannot double-count.
-            report.LinkedCreaturesRemoved = SpawnerLinks.CollectLinked(spawners, zone, doomed);
+            report.LinkedCreaturesRemoved = SpawnerLinks.CollectLinked(spawners, zone, doomed, report);
         }
 
-        // IsPlayer and IsTamed together, for callers outside this file. SpawnerLinks follows a link to
-        // a creature that can be anywhere in the world, so it needs the same two guards the radius
-        // sweep applies to everything it finds.
-        internal static bool IsProtectedLiving(ZDO zdo) {
-            return IsPlayer(zdo) || IsTamed(zdo);
+        // The guards a creature reached through its spawner gets. SpawnerLinks follows a link to a
+        // creature that can be anywhere in the world, so it needs the same guards the radius sweep
+        // applies to everything it finds.
+        internal static bool IsProtectedLiving(ZDO zdo, ZoneResetReport report) {
+            return IsPlayer(zdo) || IsTamed(zdo) || KeptByMod(zdo, report);
+        }
+
+        // Whether another mod keeps this object out of a reset: it protects the object, or the place it
+        // stands for resets, or it is a creature whose spawn rules that mod took over. Asked only of what
+        // a reset is about to change. The report remembers what it kept, so an object several passes
+        // reach is asked about and counted once.
+        internal static bool KeptByMod(ZDO zdo, ZoneResetReport report) {
+            if (report != null && report.HasKept(zdo)) { return true; }
+            if (WorldProtection.IsKept(zdo) == false && SpawnRulesExcluded(zdo) == false) { return false; }
+            report?.RecordKept(zdo);
+            return true;
+        }
+
+        private static bool SpawnRulesExcluded(ZDO zdo) {
+            return ZoneProtectionScan.CreatureHashes.Contains(zdo.m_prefab)
+                && (CreatureExclusion.Get(zdo) & Excluded.SpawnRules) != Excluded.None;
         }
 
         // The zone controller and terrain compiler ARE the zone, and the location proxy is the
@@ -1647,6 +1692,22 @@ namespace StarLevelSystem.modules.LocationReset {
                 discarded++;
             }
             return discarded;
+        }
+
+        // Fresh objects that landed where another mod keeps resets out, destroyed again the same way: a
+        // reset places nothing there. Out of fresh too, so the duplicate pass and the drift accounting
+        // never count them.
+        private static void DiscardProtectedCopies(List<ZDO> fresh, ZoneResetReport report) {
+            int discarded = 0;
+            for (int i = fresh.Count - 1; i >= 0; i--) {
+                ZDO zdo = fresh[i];
+                if (zdo == null || zdo.IsValid() == false) { continue; }
+                if (WorldProtection.IsArea(zdo.GetPosition(), Protect.Reset) == false) { continue; }
+                DestroyZdo(zdo);
+                fresh.RemoveAt(i);
+                discarded++;
+            }
+            if (discarded > 0) { report.Detail($"{discarded} fresh objects dropped where another mod keeps resets out"); }
         }
 
         // Seizing ownership first is what makes the delete network-authoritative. Vanilla's
@@ -1812,6 +1873,8 @@ namespace StarLevelSystem.modules.LocationReset {
                                                   List<GameObject> kept,
                                                   ZoneResetReport report) {
             float sqrEpsilon = DuplicateNodeEpsilon * DuplicateNodeEpsilon;
+            bool guardAreas = WorldProtection.AnyAreas;
+            int inProtectedAreas = 0;
 
             for (int i = 0; i < ghosts.Count; i++) {
                 GameObject ghost = ghosts[i];
@@ -1823,6 +1886,8 @@ namespace StarLevelSystem.modules.LocationReset {
                 Vector3 position = zdo.GetPosition();
                 if (TryConsumeSurvivingNodeAt(surviving, zdo.m_prefab, position, sqrEpsilon)) {
                     report.VegetationDuplicatesRejected++;
+                } else if (guardAreas && WorldProtection.IsArea(position, Protect.Reset)) {
+                    inProtectedAreas++;
                 } else if (budget.TryClaim(position, zdo.m_prefab)) {
                     kept.Add(ghost);
                     continue;
@@ -1835,6 +1900,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 // finally along with every other ghost.
                 DestroyZdo(zdo);
             }
+            if (inProtectedAreas > 0) { report.Detail($"{inProtectedAreas} regrown nodes dropped where another mod keeps resets out"); }
         }
 
         // How many of each prefab every sector of the 3x3 block is still short: its census baseline
@@ -1917,7 +1983,7 @@ namespace StarLevelSystem.modules.LocationReset {
         // Location-owned content is skipped ahead of that on its own terms. It is not litter by
         // definition, and it is the rebuild's to manage -- ClearLocation destroys exactly the stamped
         // set and puts it straight back.
-        private static int SweepIgnoredPieces(Vector2s zone) {
+        private static int SweepIgnoredPieces(Vector2s zone, ZoneResetReport report) {
             if (ZDOMan.instance == null) { return 0; }
             // TryClassify reads these, and this now runs in chunks with no location at all, so it
             // cannot ride on ClearLocation having built them first. Idempotent.
@@ -1945,6 +2011,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 // Per category, matching ShouldPreserve: listing a prefab under PlayerBuiltPiece must
                 // not make it sweepable as a Tombstone.
                 if (LocationResetData.DefaultIgnores(category, zdo.m_prefab) == false) { continue; }
+                if (KeptByMod(zdo, report)) { continue; }
                 if (doomed == null) { doomed = new List<ZDO>(); }
                 doomed.Add(zdo);
             }
@@ -2092,7 +2159,7 @@ namespace StarLevelSystem.modules.LocationReset {
                     resetCenters.Add(ghost.transform.position);
                     resetRadii.Add(radius);
                 }
-                report.TerrainModificationsUndone += TerrainResetter.ResetBatch(resetCenters, resetRadii);
+                report.TerrainModificationsUndone += TerrainResetter.ResetBatch(resetCenters, resetRadii, report);
             } finally {
                 ZoneLoader.DestroyTerrainObjects(terrainObjects);
             }

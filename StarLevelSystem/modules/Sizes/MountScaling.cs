@@ -1,5 +1,6 @@
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System.Collections.Generic;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
@@ -110,6 +111,8 @@ namespace StarLevelSystem.modules.Sizes {
             if (mount == null) { return; }
             Sadle saddle = FindSaddle(creature);
             if (saddle == null) { return; }
+            // The fit follows the transform whoever scaled it, so a mount whose size is another mod's is left as it is.
+            if (CreatureExclusion.Has(creature.GetComponent<Character>(), Excluded.Stats)) { return; }
             ZNetView nview = creature.GetComponent<ZNetView>();
             ZDO zdo = nview != null ? nview.GetZDO() : null;
 
@@ -246,6 +249,7 @@ namespace StarLevelSystem.modules.Sizes {
                 if (saddle == null || saddle.m_attachPoint != player.m_attachPoint) { return null; }
             }
             if (saddle.m_character == null || FixesOn(Utils.GetPrefabName(saddle.m_character.gameObject)) == false) { return null; }
+            if (CreatureExclusion.Has(saddle.m_character, Excluded.Stats)) { return null; }
             return SeatRaise(saddle) > RaisedSeatThreshold ? saddle : null;
         }
 
@@ -301,7 +305,8 @@ namespace StarLevelSystem.modules.Sizes {
             } else {
                 if (riding != cameraSaddle) {
                     cameraSaddle = riding;
-                    bool fixesOn = riding.m_character != null && FixesOn(Utils.GetPrefabName(riding.m_character.gameObject));
+                    bool fixesOn = riding.m_character != null && FixesOn(Utils.GetPrefabName(riding.m_character.gameObject))
+                        && CreatureExclusion.Has(riding.m_character, Excluded.Stats) == false;
                     cameraSaddleBonus = fixesOn ? Mathf.Max(0f, SeatRaise(riding)) : 0f;
                 }
                 wanted = cameraSaddleBonus;

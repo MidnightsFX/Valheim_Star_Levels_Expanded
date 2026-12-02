@@ -55,6 +55,7 @@ namespace StarLevelSystem.modules.LocationReset {
         internal static long LocationsHeldByPlayers = 0;
         internal static long LocationsHeldByBuilds = 0;
         internal static long InteriorOnlyResets = 0;
+        internal static long ObjectsProtectedByMod = 0;
         internal static long ZdoDriftTotal = 0;
         internal static double SweepStartedAt = 0d;
         internal static string LastAction = "idle";
@@ -404,6 +405,7 @@ namespace StarLevelSystem.modules.LocationReset {
         // One record per worked chunk: to the dedicated Location Reset log always, and to the BepInEx
         // log only when the detail flag is on, since the sweep runs continuously.
         private static void EmitZoneReport(ZoneResetReport report) {
+            ObjectsProtectedByMod += report.ObjectsProtectedByMod;
             string record = report.ToRecord();
             LocationResetLog.Record(record, "sweep");
             Logger.LogLocationReset(record);

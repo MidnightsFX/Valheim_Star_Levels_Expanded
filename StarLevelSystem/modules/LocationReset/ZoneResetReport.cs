@@ -112,6 +112,10 @@ namespace StarLevelSystem.modules.LocationReset {
         // overlap routinely, and a neighbour's content is never this reset's to destroy -- it cannot
         // rebuild it, so destroying it loses it for good.
         internal int ForeignOwnedSkipped;
+        // Objects left exactly as they were because another mod keeps them: its area or object protection, or a creature
+        // whose spawn rules it took over. Counted once each, however many tiers reached them.
+        internal int ObjectsProtectedByMod;
+        private HashSet<ZDO> keptByMod;
 
         // Tier 1, split by family so a record shows which kind of content came back.
         internal int PickablesRefreshed, PickablesNotDue;
@@ -228,6 +232,15 @@ namespace StarLevelSystem.modules.LocationReset {
             LocationResult = outcome;
         }
 
+        internal bool HasKept(ZDO zdo) {
+            return keptByMod != null && keptByMod.Contains(zdo);
+        }
+
+        internal void RecordKept(ZDO zdo) {
+            if (keptByMod == null) { keptByMod = new HashSet<ZDO>(); }
+            if (keptByMod.Add(zdo)) { ObjectsProtectedByMod++; }
+        }
+
         // "Zone -12,34 @ x=-768 z=2176 (BlackForest, band 0m-3000m, rate x0.25)"
         private string Where() {
             string context = string.IsNullOrEmpty(RateDescription) ? Biome.ToString() : RateDescription;
@@ -257,6 +270,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 if (IgnoredPiecesCleared > 0) { parts.Add($"cleared {IgnoredPiecesCleared} ignored pieces"); }
                 if (TerrainModificationsUndone > 0) { parts.Add($"terrain {TerrainModificationsUndone} reverted"); }
                 parts.Add(DescribeLocation());
+                parts.Add(DescribeKeptByMod());
                 if (ZdoCounted) {
                     // Owed and drift only when non-zero, so the common "nothing came back" line keeps
                     // its old shape and a drifting chunk stands out.
@@ -286,6 +300,7 @@ namespace StarLevelSystem.modules.LocationReset {
             // "nothing here is configured".
             string locationNote = DescribeLocation();
             if (string.IsNullOrEmpty(locationNote) == false) { parts.Add(locationNote); }
+            if (ObjectsProtectedByMod > 0) { parts.Add(DescribeKeptByMod()); }
             if (string.IsNullOrEmpty(ZoneHeldReason) == false) { parts.Add($"refresh and vegetation held: {ZoneHeldReason}"); }
             if (VegetationEntriesSkipped > 0) { parts.Add($"{VegetationEntriesSkipped} vegetation entries not due"); }
             int notDue = PickablesNotDue + MineRocksNotDue + ContainersNotDue;
@@ -349,6 +364,10 @@ namespace StarLevelSystem.modules.LocationReset {
             string foreign = ForeignOwnedSkipped > 0 ? $", skipped {ForeignOwnedSkipped} owned elsewhere" : "";
             string dupes = SparedDuplicatesRemoved > 0 ? $", {SparedDuplicatesRemoved} spared duplicates dropped" : "";
             return $"cleared {LocationCleared}{owned}{strays}{linked}{spared}{foreign}, spawned {LocationSpawned}{dupes}{resealed}";
+        }
+
+        private string DescribeKeptByMod() {
+            return ObjectsProtectedByMod > 0 ? $"kept {ObjectsProtectedByMod} objects other mods protect" : "";
         }
 
         private string DescribeSpawnErrors() {

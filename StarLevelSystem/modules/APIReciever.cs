@@ -3,6 +3,7 @@ using StarLevelSystem.Data;
 using StarLevelSystem.modules.AnimationAndSpeed;
 using StarLevelSystem.modules.CreatureSetup;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.LocationReset;
@@ -20,7 +21,7 @@ namespace StarLevelSystem.modules
     public static class APIReciever
     {
         public static bool UpdateCreatureLevel(Character chara, int level) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Level, "SetCreatureLevel")) { return false; }
             Logger.LogDebug($"SLS-API: Update Creature level {chara} - {level}");
             APIOwnerRelay.ClaimIfUnowned(chara);
             LevelSelection.SetAndUpdateCharacterLevel(chara, level);
@@ -29,7 +30,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool UpdateCreatureColorization(Character chara, float value, float hue, float sat, bool emission = false) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Appearance, "SetCreatureColorization")) { return false; }
             CharacterCacheEntry ccd = CompositeLazyCache.GetCacheEntry(chara);
             if (ccd == null) { return false; }
             // Apply the caller's colorization - this previously ignored all four arguments and just
@@ -69,16 +70,113 @@ namespace StarLevelSystem.modules
             return true;
         }
 
+        // Versions of what each API section guarantees. A version only goes up when its guarantee grows, and a guarantee is
+        // never narrowed under the same name, so a mod can depend on "CreatureExclusion >= 1" instead of reading the build.
+        public const int ApiVersion = 1;
+        private static readonly Dictionary<string, int> Capabilities = new Dictionary<string, int>() {
+            { "CreatureExclusion", 1 },
+            { "AreaProtection", 1 },
+            { "ObjectProtection", 1 },
+            { "SpawnManaged", 1 },
+            { "ModifierConfig", 1 },
+            { "EnemyHud", 1 },
+            { "CustomBiomes", 1 },
+            { "LocationReset", 1 },
+        };
+
+        public static int GetApiVersion() {
+            return ApiVersion;
+        }
+
+        public static int GetCapability(string name) {
+            return name != null && Capabilities.TryGetValue(name, out int version) ? version : 0;
+        }
+
+        internal static IEnumerable<KeyValuePair<string, int>> AllCapabilities => Capabilities;
+
+        // Creature exclusion: the parts of SLS another mod keeps away from a creature. See CreatureExclusion.
+        public static bool RegisterCreatureExclusion(string sourceId, Func<Character, int> features) {
+            return CreatureExclusion.Register(sourceId, features);
+        }
+
+        public static bool UnregisterCreatureExclusion(string sourceId) {
+            return CreatureExclusion.Unregister(sourceId);
+        }
+
+        // A ZDO write, so it lands on the owner, replayed there from any other machine like SetCreatureSpawnManaged.
+        public static int SetCreatureExcluded(Character chara, int features) {
+            Excluded before = CreatureExclusion.Get(chara);
+            ExcludeResult result = CreatureExclusion.Set(chara, features);
+            if (result == ExcludeResult.Refused) { return (int)result; }
+            // Parts handed back are set up now: a creature excluded from setup was never queued. On a machine that does
+            // not own the creature the saved decision changes only once the owner's write arrives, so this runs on the owner.
+            if ((before & ~CreatureExclusion.Get(chara) & Excluded.Setup) != 0) {
+                CreatureSetupControl.CreatureSetup(chara, delay: 0f);
+            }
+            APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.SetExcluded, args => args.Write(features));
+            return (int)result;
+        }
+
+        // True when SLS leaves every one of `features` alone. A plain read, allocation-free: other mods call it per frame.
+        public static bool IsExcluded(Character chara, int features) {
+            Excluded asked = (Excluded)features & Excluded.All;
+            return asked != Excluded.None && (CreatureExclusion.Get(chara) & asked) == asked;
+        }
+
+        public static bool IsZdoExcluded(ZDO zdo, int features) {
+            Excluded asked = (Excluded)features & Excluded.All;
+            return asked != Excluded.None && (CreatureExclusion.Get(zdo) & asked) == asked;
+        }
+
+        public static int GetCreatureExclusion(Character chara) {
+            return (int)CreatureExclusion.Get(chara);
+        }
+
+        // Places and saved objects other mods keep out of SLS's hands. See WorldProtection.
+        public static bool RegisterAreaProtection(string sourceId, Func<Vector3, int, bool> isProtected) {
+            return WorldProtection.RegisterArea(sourceId, isProtected);
+        }
+
+        public static bool RegisterObjectProtection(string sourceId, Func<ZDO, bool> isProtected) {
+            return WorldProtection.RegisterObject(sourceId, isProtected);
+        }
+
+        public static bool UnregisterProtection(string sourceId) {
+            return WorldProtection.Unregister(sourceId);
+        }
+
+        public static bool IsAreaProtected(Vector3 point, int purpose) {
+            Protect asked = (Protect)purpose & Protect.All;
+            if (asked == Protect.None) { return false; }
+            // Asked one purpose at a time, as SLS itself asks; protected when any of them is.
+            for (int bit = 1; bit <= (int)Protect.All; bit <<= 1) {
+                if (((int)asked & bit) != 0 && WorldProtection.IsArea(point, (Protect)bit)) { return true; }
+            }
+            return false;
+        }
+
+        public static bool IsObjectProtected(ZDO zdo) {
+            return WorldProtection.IsObject(zdo);
+        }
+
+        // SLS's own setters leave alone what another mod keeps, whoever calls them. Refused on the calling machine, before a
+        // relay or a claim, so the owner never sees the call either.
+        private static bool LeftToAnotherMod(Character chara, Excluded part, string call) {
+            if (CreatureExclusion.Has(chara, part) == false) { return false; }
+            Logger.LogDebug($"SLS-API: {call} refused for {chara.name}: another mod keeps its {part}.");
+            return true;
+        }
+
         // Base value attributes
         public static float GetBaseAttributeValue(Character chara, int attribute) {
-            if (chara == null) { return -1f; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return -1f; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return -1f; }
             return cdc.CreatureBaseValueModifiers[(CreatureBaseAttribute)attribute];
         }
 
         public static bool UpdateCreatureBaseAttributes(Character chara, int attribute, float value) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Stats, "UpdateCreatureBaseAttributes")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.Base, StatValues(attribute, value)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.UpdateBaseAttribute, args => { args.Write(attribute); args.Write(value); });
@@ -86,7 +184,7 @@ namespace StarLevelSystem.modules
         }
 
         public static Dictionary<int, float> GetAllBaseAttributes(Character chara) {
-            if (chara == null) { return null; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return null; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return null; }
             Dictionary<int, float> ret = new Dictionary<int, float>();
@@ -97,7 +195,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool SetAllBaseAttributes(Character chara, Dictionary<int, float> attributes) {
-            if (chara == null || attributes == null) { return false; }
+            if (chara == null || attributes == null || LeftToAnotherMod(chara, Excluded.Stats, "SetAllBaseAttributes")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.Base, StatValues(attributes)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.SetAllBaseAttributes, args => APIOwnerRelay.WriteAttributes(args, attributes));
@@ -106,14 +204,14 @@ namespace StarLevelSystem.modules
 
         // Per level attributes
         public static float GetPerLevelAttributeValue(Character chara, int attribute) {
-            if (chara == null) { return -1f; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return -1f; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return -1f; }
             return cdc.CreaturePerLevelValueModifiers[(CreaturePerLevelAttribute)attribute];
         }
 
         public static bool UpdateCreaturePerLevelAttributes(Character chara, int attribute, float value) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Stats, "UpdateCreaturePerLevelAttributes")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.PerLevel, StatValues(attribute, value)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.UpdatePerLevelAttribute, args => { args.Write(attribute); args.Write(value); });
@@ -121,7 +219,7 @@ namespace StarLevelSystem.modules
         }
 
         public static Dictionary<int, float> GetAllPerLevelAttributes(Character chara) {
-            if (chara == null) { return null; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return null; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return null; }
             Dictionary<int, float> ret = new Dictionary<int, float>();
@@ -133,7 +231,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool SetAllPerLevelAttributes(Character chara, Dictionary<int, float> attributes) {
-            if (chara == null || attributes == null) { return false; }
+            if (chara == null || attributes == null || LeftToAnotherMod(chara, Excluded.Stats, "SetAllPerLevelAttributes")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.PerLevel, StatValues(attributes)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.SetAllPerLevelAttributes, args => APIOwnerRelay.WriteAttributes(args, attributes));
@@ -142,14 +240,14 @@ namespace StarLevelSystem.modules
 
         // Creature damage recived modifiers
         public static float GetCreatureDamageRecievedModifier(Character chara, int attribute) {
-            if (chara == null) { return -1f; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return -1f; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return -1f; }
             return cdc.DamageRecievedModifiers[(DamageType)attribute];
         }
 
         public static bool UpdateCreatureDamageRecievedModifier(Character chara, int attribute, float value) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Stats, "UpdateCreatureDamageRecievedModifier")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.DamageTaken, StatValues(attribute, value)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.UpdateDamageRecieved, args => { args.Write(attribute); args.Write(value); });
@@ -157,7 +255,7 @@ namespace StarLevelSystem.modules
         }
 
         public static Dictionary<int, float> GetAllDamageRecievedModifiers(Character chara) {
-            if (chara == null) { return null; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return null; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return null; }
             Dictionary<int, float> ret = new Dictionary<int, float>();
@@ -168,7 +266,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool SetAllDamageRecievedModifiers(Character chara, Dictionary<int, float> attributes) {
-            if (chara == null || attributes == null) { return false; }
+            if (chara == null || attributes == null || LeftToAnotherMod(chara, Excluded.Stats, "SetAllDamageRecievedModifiers")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.DamageTaken, StatValues(attributes)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.SetAllDamageRecieved, args => APIOwnerRelay.WriteAttributes(args, attributes));
@@ -178,7 +276,7 @@ namespace StarLevelSystem.modules
         // Creature bonus damage modifiers
 
         public static float GetCreatureDamageBonus(Character chara, int attribute) {
-            if (chara == null) { return -1f; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return -1f; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return -1f; }
             if (cdc.CreatureDamageBonus.ContainsKey((DamageType)attribute)) {
@@ -188,7 +286,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool UpdateCreatureDamageBonus(Character chara, int attribute, float value) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Stats, "UpdateCreatureDamageBonus")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.DamageBonus, StatValues(attribute, value)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.UpdateDamageBonus, args => { args.Write(attribute); args.Write(value); });
@@ -196,7 +294,7 @@ namespace StarLevelSystem.modules
         }
 
         public static Dictionary<int, float> GetAllDamageBonus(Character chara) {
-            if (chara == null) { return null; }
+            if (chara == null || CreatureExclusion.Has(chara, Excluded.Stats)) { return null; }
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return null; }
             Dictionary<int, float> ret = new Dictionary<int, float>();
@@ -207,7 +305,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool SetAllDamageBonus(Character chara, Dictionary<int, float> attributes) {
-            if (chara == null || attributes == null) { return false; }
+            if (chara == null || attributes == null || LeftToAnotherMod(chara, Excluded.Stats, "SetAllDamageBonus")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CreatureStatOverrides.Apply(chara, StatGroup.DamageBonus, StatValues(attributes)) == false) { return false; }
             APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.SetAllDamageBonus, args => APIOwnerRelay.WriteAttributes(args, attributes));
@@ -227,7 +325,7 @@ namespace StarLevelSystem.modules
         // Applies all changes made to attributes to the creature
 
         public static bool ApplyUpdatesToCreature(Character chara) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Stats, "ApplyCreatureUpdates")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return false; }
@@ -282,7 +380,7 @@ namespace StarLevelSystem.modules
         }
 
         public static bool AddModifierToCreature(Character chara, string modifierName, int modifierType, bool update = true) {
-            if (chara == null) { return false; }
+            if (chara == null || LeftToAnotherMod(chara, Excluded.Modifiers, "AddModifierToTargetCreature")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             CharacterCacheEntry cdc = CompositeLazyCache.GetAndSetLocalCache(chara);
             if (cdc == null) { return false; }
@@ -300,6 +398,7 @@ namespace StarLevelSystem.modules
 
         public static bool RemoveModifierFromCreature(Character chara, string modifierName) {
             if (chara == null || chara.m_nview == null || chara.m_nview.GetZDO() == null || string.IsNullOrEmpty(modifierName)) { return false; }
+            if (LeftToAnotherMod(chara, Excluded.Modifiers, "RemoveModifierFromTargetCreature")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CompositeLazyCache.IsZOwner(chara) == false) {
                 APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.RemoveModifier, args => args.Write(modifierName));
@@ -324,6 +423,7 @@ namespace StarLevelSystem.modules
                     return false;
                 }
             }
+            if (LeftToAnotherMod(chara, Excluded.Modifiers, "SetCreatureModifierConfig")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CompositeLazyCache.IsZOwner(chara) == false) {
                 APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.SetModifierConfig, args => { args.Write(modifierName); APIOwnerRelay.WriteValues(args, values); });
@@ -335,6 +435,7 @@ namespace StarLevelSystem.modules
 
         public static bool ClearCreatureModifierConfig(Character chara, string modifierName, string key = null) {
             if (chara == null || chara.m_nview == null || chara.m_nview.GetZDO() == null || string.IsNullOrEmpty(modifierName)) { return false; }
+            if (LeftToAnotherMod(chara, Excluded.Modifiers, "ClearCreatureModifierConfig")) { return false; }
             APIOwnerRelay.ClaimIfUnowned(chara);
             if (CompositeLazyCache.IsZOwner(chara) == false) {
                 APIOwnerRelay.SendToOwner(chara, APIOwnerRelay.Op.ClearModifierConfig, args => { args.Write(modifierName); args.Write(key != null); args.Write(key ?? string.Empty); });
@@ -390,6 +491,7 @@ namespace StarLevelSystem.modules
         // before its config and modifier data are loaded: anything missing gives null or -1 rather than an exception.
         public static Dictionary<string, object> GetCreatureHudInfo(Character chara) {
             if (chara == null || chara.m_nview == null || chara.m_nview.GetZDO() == null || chara.IsPlayer()) { return null; }
+            if (CreatureExclusion.Has(chara, Excluded.Hud)) { return null; }
             try {
                 return UIHudControl.GetHudInfo(chara);
             } catch (Exception e) {
@@ -400,6 +502,7 @@ namespace StarLevelSystem.modules
 
         public static float GetCreatureEvolveProgress(Character chara) {
             if (chara == null || chara.m_nview == null || chara.m_nview.GetZDO() == null) { return -1f; }
+            if (CreatureExclusion.Has(chara, Excluded.Hud | Excluded.Modifiers)) { return -1f; }
             try {
                 return UIHudControl.GetEvolveProgress(chara);
             } catch (Exception e) {

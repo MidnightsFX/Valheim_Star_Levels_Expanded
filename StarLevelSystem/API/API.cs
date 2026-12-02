@@ -73,6 +73,25 @@ namespace StarLevelSystem
         private static readonly MethodInfo ResetNamedLocationMethod;
         private static readonly MethodInfo ResetLocationsInRadiusMethod;
 
+        // Versioning
+        private static readonly MethodInfo GetApiVersionMethod;
+        private static readonly MethodInfo GetCapabilityMethod;
+
+        // Creature exclusion
+        private static readonly MethodInfo RegisterCreatureExclusionMethod;
+        private static readonly MethodInfo UnregisterCreatureExclusionMethod;
+        private static readonly MethodInfo SetCreatureExcludedMethod;
+        private static readonly MethodInfo IsExcludedMethod;
+        private static readonly MethodInfo IsZdoExcludedMethod;
+        private static readonly MethodInfo GetCreatureExclusionMethod;
+
+        // Area and object protection
+        private static readonly MethodInfo RegisterAreaProtectionMethod;
+        private static readonly MethodInfo RegisterObjectProtectionMethod;
+        private static readonly MethodInfo UnregisterProtectionMethod;
+        private static readonly MethodInfo IsAreaProtectedMethod;
+        private static readonly MethodInfo IsObjectProtectedMethod;
+
         /// <summary>
         /// True when Star Level System is installed at all. This only proves the receiver TYPE
         /// resolved - it says nothing about which methods that build actually has.
@@ -110,6 +129,19 @@ namespace StarLevelSystem
         /// GetBiomeName. Older builds make those return false, false and null.
         /// </summary>
         public static bool SupportsCustomBiomes => RegisterBiomeMethod != null;
+
+        /// <summary>
+        /// True when the installed Star Level System has creature exclusion: RegisterCreatureExclusion,
+        /// SetCreatureExcluded, IsExcluded and GetCreatureExclusion. Older builds make those return false, 0 and false.
+        /// Check GetCapability(CapCreatureExclusion) for what is guaranteed.
+        /// </summary>
+        public static bool SupportsCreatureExclusion => SetCreatureExcludedMethod != null;
+
+        /// <summary>
+        /// True when the installed Star Level System has area and object protection: RegisterAreaProtection,
+        /// RegisterObjectProtection, UnregisterProtection, IsAreaProtected and IsObjectProtected.
+        /// </summary>
+        public static bool SupportsAreaProtection => RegisterAreaProtectionMethod != null;
 
         static API() {
             APIReciever = Type.GetType("StarLevelSystem.modules.APIReciever, StarLevelSystem");
@@ -164,7 +196,36 @@ namespace StarLevelSystem
             GetChunkResetInfoMethod = APIReciever.GetMethod("GetChunkResetInfo", BindingFlags.Public | BindingFlags.Static);
             ResetNamedLocationMethod = APIReciever.GetMethod("ResetNamedLocation", BindingFlags.Public | BindingFlags.Static);
             ResetLocationsInRadiusMethod = APIReciever.GetMethod("ResetLocationsInRadius", BindingFlags.Public | BindingFlags.Static);
+
+            GetApiVersionMethod = APIReciever.GetMethod("GetApiVersion", BindingFlags.Public | BindingFlags.Static);
+            GetCapabilityMethod = APIReciever.GetMethod("GetCapability", BindingFlags.Public | BindingFlags.Static);
+
+            RegisterCreatureExclusionMethod = APIReciever.GetMethod("RegisterCreatureExclusion", BindingFlags.Public | BindingFlags.Static);
+            UnregisterCreatureExclusionMethod = APIReciever.GetMethod("UnregisterCreatureExclusion", BindingFlags.Public | BindingFlags.Static);
+            SetCreatureExcludedMethod = APIReciever.GetMethod("SetCreatureExcluded", BindingFlags.Public | BindingFlags.Static);
+            IsExcludedMethod = APIReciever.GetMethod("IsExcluded", BindingFlags.Public | BindingFlags.Static);
+            IsZdoExcludedMethod = APIReciever.GetMethod("IsZdoExcluded", BindingFlags.Public | BindingFlags.Static);
+            GetCreatureExclusionMethod = APIReciever.GetMethod("GetCreatureExclusion", BindingFlags.Public | BindingFlags.Static);
+
+            RegisterAreaProtectionMethod = APIReciever.GetMethod("RegisterAreaProtection", BindingFlags.Public | BindingFlags.Static);
+            RegisterObjectProtectionMethod = APIReciever.GetMethod("RegisterObjectProtection", BindingFlags.Public | BindingFlags.Static);
+            UnregisterProtectionMethod = APIReciever.GetMethod("UnregisterProtection", BindingFlags.Public | BindingFlags.Static);
+            IsAreaProtectedMethod = APIReciever.GetMethod("IsAreaProtected", BindingFlags.Public | BindingFlags.Static);
+            IsObjectProtectedMethod = APIReciever.GetMethod("IsObjectProtected", BindingFlags.Public | BindingFlags.Static);
+
+            // The queries a mod may make every frame are bound once as delegates: MethodInfo.Invoke allocates per call.
+            if (IsExcludedMethod != null) { IsExcludedCall = (Func<Character, int, bool>)Delegate.CreateDelegate(typeof(Func<Character, int, bool>), IsExcludedMethod); }
+            if (IsZdoExcludedMethod != null) { IsZdoExcludedCall = (Func<ZDO, int, bool>)Delegate.CreateDelegate(typeof(Func<ZDO, int, bool>), IsZdoExcludedMethod); }
+            if (GetCreatureExclusionMethod != null) { GetCreatureExclusionCall = (Func<Character, int>)Delegate.CreateDelegate(typeof(Func<Character, int>), GetCreatureExclusionMethod); }
+            if (IsAreaProtectedMethod != null) { IsAreaProtectedCall = (Func<Vector3, int, bool>)Delegate.CreateDelegate(typeof(Func<Vector3, int, bool>), IsAreaProtectedMethod); }
+            if (IsObjectProtectedMethod != null) { IsObjectProtectedCall = (Func<ZDO, bool>)Delegate.CreateDelegate(typeof(Func<ZDO, bool>), IsObjectProtectedMethod); }
         }
+
+        private static readonly Func<Character, int, bool> IsExcludedCall;
+        private static readonly Func<ZDO, int, bool> IsZdoExcludedCall;
+        private static readonly Func<Character, int> GetCreatureExclusionCall;
+        private static readonly Func<Vector3, int, bool> IsAreaProtectedCall;
+        private static readonly Func<ZDO, bool> IsObjectProtectedCall;
 
         // Invoke that degrades instead of throwing.
         //
@@ -175,6 +236,32 @@ namespace StarLevelSystem
         private static object Call(MethodInfo method, object fallback, params object[] args) {
             if (method == null) { return fallback; }
             return method.Invoke(null, args);
+        }
+
+        ////////////////////////////////////////
+        /// VERSIONS AND GUARANTEES
+        ////////////////////////////////////////
+
+        /// <summary>The installed Star Level System's API version: 0 for builds from before it was versioned.</summary>
+        public static int InstalledApiVersion => (int)Call(GetApiVersionMethod, 0);
+
+        // Names for GetCapability.
+        public const string CapCreatureExclusion = "CreatureExclusion";
+        public const string CapAreaProtection = "AreaProtection";
+        public const string CapObjectProtection = "ObjectProtection";
+        public const string CapSpawnManaged = "SpawnManaged";
+        public const string CapModifierConfig = "ModifierConfig";
+        public const string CapEnemyHud = "EnemyHud";
+        public const string CapCustomBiomes = "CustomBiomes";
+        public const string CapLocationReset = "LocationReset";
+
+        /// <summary>
+        /// The installed version of one guarantee (see the Guarantees section of API/README.md), 0 when the installed Star
+        /// Level System does not have it. A version only goes up when its guarantee grows, and a guarantee is never
+        /// narrowed under the same name, so depend on GetCapability(CapCreatureExclusion) >= 1 rather than on a build.
+        /// </summary>
+        public static int GetCapability(string name) {
+            return (int)Call(GetCapabilityMethod, 0, name);
         }
 
         /////////////////////
@@ -490,6 +577,139 @@ namespace StarLevelSystem
         /// returns>bool success; false when the creature is not networked or Star Level System is too old (see SupportsSpawnManaged)</returns>
         public static bool SetCreatureSpawnManaged(Character creatureId, bool managed = true) {
             return (bool)Call(SetCreatureSpawnManagedMethod, false, creatureId, managed);
+        }
+
+        ////////////////////////////////////////
+        /// CREATURE EXCLUSION
+        ////////////////////////////////////////
+
+        // The parts of Star Level System a creature can be left out of. Combine them with |. See API/README.md, Guarantees.
+
+        /// <summary>Its level: no roll, reroll, clamp, Evolve or level from a spawner; it keeps what vanilla or your mod gives it.</summary>
+        public const int ExcludeLevel = 1;
+        /// <summary>Its health, damage, damage taken, speed, attack speed and size. Brings ExcludeModifiers with it.</summary>
+        public const int ExcludeStats = 2;
+        /// <summary>Its modifiers and everything they do: effects, summons, splits, on-hit and on-death behaviour.</summary>
+        public const int ExcludeModifiers = 4;
+        /// <summary>Its colour and the modifier prefixes and suffixes in its name.</summary>
+        public const int ExcludeAppearance = 8;
+        /// <summary>Its enemy hud: vanilla's stars, no Star Level System stars, icons, evolve bar or health numbers.</summary>
+        public const int ExcludeHud = 16;
+        /// <summary>Its loot: vanilla's drop table and drops.</summary>
+        public const int ExcludeLoot = 32;
+        /// <summary>Its existence: never deleted, copied or turned into a Nemesis, and its death does not count toward area levels.</summary>
+        public const int ExcludeSpawnRules = 64;
+        public const int ExcludeAll = ExcludeLevel | ExcludeStats | ExcludeModifiers | ExcludeAppearance | ExcludeHud | ExcludeLoot | ExcludeSpawnRules;
+
+        // What SetCreatureExcluded returns.
+        public const int ExcludeResultRefused = 0;
+        public const int ExcludeResultApplied = 1;
+        /// <summary>Star Level System had already set the creature up: it makes no further changes but keeps what it did.</summary>
+        public const int ExcludeResultLate = 2;
+
+        /// <summary>
+        /// Decides, for every creature, which parts of Star Level System leave it to your mod. Asked once per creature per
+        /// machine, from Star Level System's Character.Awake postfix, before it changes anything, so return quickly. Return
+        /// 0 for creatures you do not own. Every registered predicate is asked and their answers combined. A non-zero
+        /// answer is saved on the creature by its owner, so later loads and other machines agree without asking again.
+        /// Register from your plugin's Awake, on every machine. The same sourceId replaces an earlier predicate.
+        /// A predicate that throws leaves the creature out of everything. Check SupportsCreatureExclusion first.
+        /// </summary>
+        /// <param name="sourceId">Your plugin GUID</param>
+        /// <param name="features">Exclude* values combined with |, for the creature</param>
+        /// returns>bool: false for an empty sourceId or predicate, or a Star Level System too old to have this</returns>
+        public static bool RegisterCreatureExclusion(string sourceId, Func<Character, int> features) {
+            return (bool)Call(RegisterCreatureExclusionMethod, false, sourceId, features);
+        }
+
+        /// <summary>Removes your predicate. Decisions already saved on creatures stay.</summary>
+        public static bool UnregisterCreatureExclusion(string sourceId) {
+            return (bool)Call(UnregisterCreatureExclusionMethod, false, sourceId);
+        }
+
+        /// <summary>
+        /// Decides for one creature which parts of Star Level System leave it to your mod, in place of what any predicate
+        /// answered; 0 hands it back. Saved on the creature whichever machine calls it: a machine that does not own the
+        /// creature forwards the call to the owner, and sees the change once the owner's save reaches it. Call it in the
+        /// frame you spawn the creature, before Star Level System sets it up.
+        /// </summary>
+        /// <param name="creatureId">The creature's Character class</param>
+        /// <param name="features">Exclude* values combined with |</param>
+        /// returns>ExcludeResultApplied; ExcludeResultLate when Star Level System had already set the creature up (it stops,
+        /// but does not undo); ExcludeResultRefused for a player, a creature that is not networked, or a Star Level System
+        /// too old to have this</returns>
+        public static int SetCreatureExcluded(Character creatureId, int features) {
+            return (int)Call(SetCreatureExcludedMethod, ExcludeResultRefused, creatureId, features);
+        }
+
+        /// <summary>
+        /// True when Star Level System leaves every one of `features` alone for this creature. A read with no side
+        /// effects that allocates nothing, safe on any machine and before Star Level System has set the creature up, and
+        /// cheap enough to call every frame. A level mod that steps aside for Star Level System can ask
+        /// IsExcluded(creature, ExcludeLevel) and keep its own levels for the creatures that returns true for.
+        /// </summary>
+        public static bool IsExcluded(Character creatureId, int features = ExcludeAll) {
+            return IsExcludedCall != null && IsExcludedCall(creatureId, features);
+        }
+
+        /// <summary>IsExcluded for a creature that is not loaded, from its saved decision.</summary>
+        public static bool IsExcluded(ZDO zdo, int features = ExcludeAll) {
+            return IsZdoExcludedCall != null && IsZdoExcludedCall(zdo, features);
+        }
+
+        /// <summary>The Exclude* values that apply to this creature, combined.</summary>
+        public static int GetCreatureExclusion(Character creatureId) {
+            return GetCreatureExclusionCall != null ? GetCreatureExclusionCall(creatureId) : 0;
+        }
+
+        ////////////////////////////////////////
+        /// AREA AND OBJECT PROTECTION
+        ////////////////////////////////////////
+
+        // What an area protection keeps Star Level System from doing at a point. Your callback is asked about one at a time.
+
+        /// <summary>Spawning creatures there: Nemesis bosses, raids, spawn-rate copies, summons and splits.</summary>
+        public const int ProtectSpawns = 1;
+        /// <summary>Picking a player standing there for a raid.</summary>
+        public const int ProtectRaidTargets = 2;
+        /// <summary>A location reset removing, refreshing or placing anything there, or reverting terrain there.</summary>
+        public const int ProtectReset = 4;
+        public const int ProtectAll = ProtectSpawns | ProtectRaidTargets | ProtectReset;
+
+        /// <summary>
+        /// Keeps Star Level System out of places your mod owns, such as an interior raised above outdoor ground. Asked
+        /// with a full 3D point and one Protect* value; return true to keep Star Level System from doing that there. The
+        /// ground under a protected interior stays outdoors. Asked often (once per object a location reset sweeps), so
+        /// keep it quick and allocation-free. Register on every machine: the server asks about resets, raid targets and
+        /// remote Nemesis placement, the owning client about raid waves, Nemesis bosses, copies and summons. The same
+        /// sourceId replaces an earlier callback. A callback that throws counts as protecting.
+        /// </summary>
+        public static bool RegisterAreaProtection(string sourceId, Func<Vector3, int, bool> isProtected) {
+            return (bool)Call(RegisterAreaProtectionMethod, false, sourceId, isProtected);
+        }
+
+        /// <summary>
+        /// Keeps Star Level System's hands off saved objects your mod owns, loaded or not: a location reset never removes,
+        /// refreshes or rewrites an object this returns true for, and it no longer holds a reset back. Given the ZDO
+        /// alone. Register on the server at least. The same sourceId replaces an earlier callback.
+        /// </summary>
+        public static bool RegisterObjectProtection(string sourceId, Func<ZDO, bool> isProtected) {
+            return (bool)Call(RegisterObjectProtectionMethod, false, sourceId, isProtected);
+        }
+
+        /// <summary>Removes your area and object protections.</summary>
+        public static bool UnregisterProtection(string sourceId) {
+            return (bool)Call(UnregisterProtectionMethod, false, sourceId);
+        }
+
+        /// <summary>Whether any registered area protection covers the point for any of the Protect* values given.</summary>
+        public static bool IsAreaProtected(Vector3 point, int purpose = ProtectAll) {
+            return IsAreaProtectedCall != null && IsAreaProtectedCall(point, purpose);
+        }
+
+        /// <summary>Whether any registered object protection covers the object.</summary>
+        public static bool IsObjectProtected(ZDO zdo) {
+            return IsObjectProtectedCall != null && IsObjectProtectedCall(zdo);
         }
 
         ////////////////////////////////////////

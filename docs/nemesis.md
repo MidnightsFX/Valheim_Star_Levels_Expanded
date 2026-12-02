@@ -92,6 +92,8 @@ NemesisMinionTemplatesByBiome:
 
 With `EnableNemesisRemoteSpawning` on in the main config, the server places Nemesis bosses around the world, each marked with a map pin, and places new ones as they are killed.
 
+No Nemesis boss appears in a place another mod protects through the API, such as its own interior; the ground below such a place is still used.
+
 ```
 RemoteSpawning:
   CheckIntervalMinutes: 30             # how often the server places new bosses

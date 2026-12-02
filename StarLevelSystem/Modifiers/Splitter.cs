@@ -4,6 +4,7 @@ using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Modifiers;
 using System;
 using System.Collections;
@@ -27,8 +28,8 @@ namespace StarLevelSystem.Modifiers
                 if (__instance == null || __instance.IsPlayer() || __instance.m_nview == null || __instance.m_nview.IsOwner() == false) {
                     return;
                 }
-                // A final boss aspect never splits, even one that rolled Splitter before aspects were barred from it.
-                if (BossPhases.IsAspect(__instance)) { return; }
+                // Kall's Aspects and summoning phase never split, even one that rolled Splitter before they were barred from it.
+                if (BossPhases.IsAspect(__instance) || BossPhases.IsSummoningPhase(__instance)) { return; }
                 Dictionary<string, ModifierType> mods = CompositeLazyCache.GetCreatureModifiers(__instance);
                 if (mods != null && mods.ContainsKey(ModifierNames.Splitter.ToString())) {
                     
@@ -44,6 +45,7 @@ namespace StarLevelSystem.Modifiers
                     Logger.LogDebug($"Splitter on {__instance.name} total split potential:{totalsplits} split creature level: {level}");
                     int splits = Mathf.Min(MaxSplits, Mathf.FloorToInt(totalsplits));
                     if (splits < 1) { return; }
+                    if (WorldProtection.IsArea(__instance.transform.position, Protect.Spawns)) { return; }
                     GameObject creatureToCreate = PrefabLookup.FindOrWarn(Utils.GetPrefabName(__instance.gameObject), "splitting");
                     if (creatureToCreate == null) { return; }
                     // Spread the spawns across frames: each split is a full creature instantiate + setup,

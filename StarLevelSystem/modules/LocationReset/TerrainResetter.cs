@@ -1,3 +1,4 @@
+using StarLevelSystem.modules.Exclusion;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -11,16 +12,16 @@ namespace StarLevelSystem.modules.LocationReset {
     internal static class TerrainResetter {
 
         // Returns the number of individual modifications undone, for logging and the ZDO accounting.
-        internal static int Reset(Vector3 center, float radius) {
+        internal static int Reset(Vector3 center, float radius, ZoneResetReport report) {
             if (radius <= 0f) { return 0; }
-            return ResetBatch(new List<Vector3>() { center }, new List<float>() { radius });
+            return ResetBatch(new List<Vector3>() { center }, new List<float>() { radius }, report);
         }
 
         // Batched form: one heightmap collection, one vertex sweep and at most one TerrainComp.Save()
         // per compiler for ALL points together. The per-node form ran the full 65x65 vertex loop and
         // re-saved/re-poked every touched compiler once per crater - a chunk regenerating dozens of
         // ore nodes paid dozens of full sweeps and saves in a single frame.
-        internal static int ResetBatch(List<Vector3> centers, List<float> radii) {
+        internal static int ResetBatch(List<Vector3> centers, List<float> radii, ZoneResetReport report) {
             if (centers == null || radii == null || centers.Count == 0 || centers.Count != radii.Count) { return 0; }
 
             int resets = 0;
@@ -40,7 +41,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 }
             }
 
-            resets += ResetModifiers(centers, radii, heightmaps);
+            resets += ResetModifiers(centers, radii, heightmaps, report);
             resets += ResetHeightAndPaint(centers, radii, heightmaps);
 
             if (ClutterSystem.instance != null) {
@@ -54,7 +55,7 @@ namespace StarLevelSystem.modules.LocationReset {
 
         // TerrainModifier components are the discrete raise/level operations players leave behind.
         // Reverting one means subtracting it from every heightmap it touched, then destroying it.
-        private static int ResetModifiers(List<Vector3> centers, List<float> radii, List<Heightmap> heightmaps) {
+        private static int ResetModifiers(List<Vector3> centers, List<float> radii, List<Heightmap> heightmaps, ZoneResetReport report) {
             int resets = 0;
             List<TerrainModifier> modifiers = TerrainModifier.GetAllInstances();
             if (modifiers == null) { return 0; }
@@ -74,6 +75,7 @@ namespace StarLevelSystem.modules.LocationReset {
                     }
                 }
                 if (inRange == false) { continue; }
+                if (ResetTargets.KeptByMod(nview.GetZDO(), report)) { continue; }
 
                 if (nview.IsOwner() == false) { nview.ClaimOwnership(); }
                 for (int h = 0; h < heightmaps.Count; h++) {
@@ -104,6 +106,7 @@ namespace StarLevelSystem.modules.LocationReset {
             int[] maskYs = new int[pointCount];
             float[] vertexRadiiSqr = new float[pointCount];
             List<int> clearedPaint = new List<int>();
+            bool guardAreas = WorldProtection.AnyAreas;
 
             for (int i = 0; i < heightmaps.Count; i++) {
                 Heightmap heightmap = heightmaps[i];
@@ -127,11 +130,14 @@ namespace StarLevelSystem.modules.LocationReset {
                 bool changed = false;
                 clearedPaint.Clear();
                 int stride = comp.m_width + 1;
+                Vector3 origin = heightmap.transform.position;
+                int half = heightmap.m_width / 2;
                 for (int y = 0; y < stride; y++) {
                     for (int x = 0; x < stride; x++) {
                         int idx = y * stride + x;
 
-                        if (comp.m_modifiedHeight[idx] && WithinAnySqr(vertexXs, vertexYs, vertexRadiiSqr, x, y)) {
+                        if (comp.m_modifiedHeight[idx] && WithinAnySqr(vertexXs, vertexYs, vertexRadiiSqr, x, y)
+                                && (guardAreas == false || VertexProtected(heightmap, origin, half, scale, x, y, 0f) == false)) {
                             comp.m_modifiedHeight[idx] = false;
                             comp.m_levelDelta[idx] = 0f;
                             comp.m_smoothDelta[idx] = 0f;
@@ -139,7 +145,8 @@ namespace StarLevelSystem.modules.LocationReset {
                             resets++;
                         }
 
-                        if (comp.m_modifiedPaint[idx] && WithinAnySqr(maskXs, maskYs, vertexRadiiSqr, x, y)) {
+                        if (comp.m_modifiedPaint[idx] && WithinAnySqr(maskXs, maskYs, vertexRadiiSqr, x, y)
+                                && (guardAreas == false || VertexProtected(heightmap, origin, half, scale, x, y, -0.5f) == false)) {
                             comp.m_modifiedPaint[idx] = false;
                             clearedPaint.Add(idx);
                             changed = true;
@@ -179,6 +186,17 @@ namespace StarLevelSystem.modules.LocationReset {
             }
 
             return resets;
+        }
+
+        // Whether a vertex, at its world position on the ground, is where another mod keeps resets out. The
+        // inverse of Heightmap.WorldToVertex; a paint mask pixel sits half a vertex further back (VertexMaskToWorld),
+        // which maskOffset gives.
+        private static bool VertexProtected(Heightmap heightmap, Vector3 origin, int half, float scale, int x, int y, float maskOffset) {
+            Vector3 point = new Vector3(
+                origin.x + (x - half + maskOffset) * scale,
+                origin.y + heightmap.GetHeight(x, y),
+                origin.z + (y - half + maskOffset) * scale);
+            return WorldProtection.IsArea(point, Protect.Reset);
         }
 
         private static bool WithinAnySqr(int[] centerXs, int[] centerYs, float[] radiiSqr, int x, int y) {

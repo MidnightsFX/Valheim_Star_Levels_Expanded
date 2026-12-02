@@ -8,6 +8,7 @@ argument as you type it, and colours output by severity (turn that off with the 
 client setting if you prefer plain text).
 
 - `sls-help [area]` - lists the StarLevelSystem commands, optionally just one area
+- `sls-api [near]` - shows the API version, what it guarantees, and which mods keep creatures, places or objects out of Star Level System's hands. With `near`, also lists the creatures within 20m that another mod keeps, and which parts
 - `sls-boss-scaling [boss_key|none]` - lists what boss kills give each biome in this world: its difficulty increases, star cap and chance multiplier. Name a boss key (tab-completes from `ConditionalBossKeyOrder`), or `none`, to see it as if that boss were the latest defeated. See [Boss-Conditional Levelup Chances](levels.md#boss-conditional-levelup-chances)
 - `sls-creature-killall [range:500]` - kills creatures within the specified range (default 500m), skips players and tamed creatures
 - `sls-creature-setlevel [level] [range:64]` - sets the closest creature (within the search range) to the given level. Level 1 is no stars, 2 is one star, and so on; clamped to that creature's configured maximum

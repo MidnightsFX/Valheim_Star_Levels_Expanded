@@ -1,4 +1,5 @@
 using StarLevelSystem.common;
+using StarLevelSystem.modules.Exclusion;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
 
@@ -91,8 +92,17 @@ namespace StarLevelSystem.modules.NemesisSystem {
 
             // Drop from the sky placeholder down to the ground beneath it.
             Vector3 point = transform.position;
-            if (ZoneSystem.instance != null && ZoneSystem.instance.FindFloor(transform.position, out float floorHeight)) {
+            if (WorldProtection.FindSpawnFloor(transform.position, out float floorHeight)) {
                 point.y = floorHeight;
+            }
+
+            // Another mod can have protected the spot since it was scouted. The boss is dropped with its placeholder and
+            // pin, which frees its slot under the caps for a later cycle to scout elsewhere.
+            if (WorldProtection.IsArea(point, Protect.Spawns)) {
+                Logger.LogNemesis($"Remote spawner at {point} is where another mod keeps spawns out; removing it without spawning.");
+                NemesisRemoteSpawnControl.ReportBossGone(pinId);
+                DestroySelf();
+                return;
             }
 
             if (boss != null) {

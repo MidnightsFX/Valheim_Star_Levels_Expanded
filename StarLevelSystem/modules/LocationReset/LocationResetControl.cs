@@ -176,6 +176,7 @@ namespace StarLevelSystem.modules.LocationReset {
             sb.AppendLine($"Locations held     : {LocationResetManager.LocationsHeldByPlayers} by players, " +
                 $"{LocationResetManager.LocationsHeldByBuilds} by builds");
             sb.AppendLine($"Interior-only      : {LocationResetManager.InteriorOnlyResets}");
+            sb.AppendLine($"Kept for mods      : {LocationResetManager.ObjectsProtectedByMod} objects");
             sb.AppendLine($"Short retries      : {LocationResetManager.RetriedZones} " +
                 $"({LocationResetManager.RetriesExhaustedZones} gave up after {LocationResetState.MaxTransientRetries})");
             // Location prefabs and dungeon rooms held in memory for the next rebuild of the same

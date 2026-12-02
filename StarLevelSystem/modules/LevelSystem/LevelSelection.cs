@@ -2,6 +2,7 @@
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.NemesisSystem;
 using System;
 using System.Collections;
@@ -31,8 +32,6 @@ namespace StarLevelSystem.modules.LevelSystem {
         // only raise (see ConditionalScaleSystem.RaiseCap). A creature entry's CreatureMaxLevelOverride beats all of them.
         // asBoss measures a creature against the boss cap before it is one (a Nemesis promotion).
         public static int GetMaxCreatureLevel(Character character, CreatureSpecificSetting creature_settings, BiomeSpecificSetting biome_settings, Heightmap.Biome biome, bool? asBoss = null) {
-            // A pinned boss phase stays at level 1 whatever the config says; see BossPhases.
-            if (BossPhases.IsPinned(character)) { return 1; }
             bool boss = asBoss ?? (character != null && character.IsBoss());
             int max_level = (boss ? ValConfig.MaxBossLevel.Value : ValConfig.MaxLevel.Value) + 1;
             if (boss == false) {
@@ -52,8 +51,7 @@ namespace StarLevelSystem.modules.LevelSystem {
         // A spawn-managed creature's level belongs to the mod that spawned it (a bounty's level is part of the
         // bounty), so it is never rerolled or clamped - through this same shared gate, so both sites agree.
         public static bool OverLevelRerollEnabled(Character character) {
-            // Always corrected, so one saved with stars before it was pinned comes back at level 1.
-            if (BossPhases.IsPinned(character)) { return true; }
+            if (CreatureExclusion.Has(character, Excluded.Level)) { return false; }
             if (CompositeLazyCache.IsSpawnManaged(character)) { return false; }
             if (KeepVanillaLevelForPlayerSummon(character)) { return false; }
             if (character != null && character.m_nview != null && character.IsTamed()) {
@@ -81,12 +79,9 @@ namespace StarLevelSystem.modules.LevelSystem {
                 Logger.LogWarning($"Creature null or nview null, cannot set level.");
                 return 1;
             }
+            // Never 0, so a non-owner does not wait for an owner's roll that never comes.
+            if ((CreatureExclusion.Get(character, cZDO) & Excluded.Level) != 0) { return Mathf.Max(1, character.GetLevel()); }
             int clevel = cZDO.GetInt(ZDOVars.s_level, 0);
-            // A pinned boss phase is always level 1, even with an override. Without one, a non-owner still waits for the
-            // owner's write, as it would for a roll.
-            if (BossPhases.IsPinned(character)) {
-                return allowRoll || clevel > 0 || leveloverride > 0 ? 1 : 0;
-            }
             if (leveloverride > 0) {
                 Logger.LogDebug($"Level override provided, setting level to {leveloverride}");
                 return leveloverride;
@@ -361,6 +356,12 @@ namespace StarLevelSystem.modules.LevelSystem {
 
         internal static void SetCharacterLevelControl(Character chara, int fallbackLevel) {
             if (chara == null) { return; }
+            // The spawner delegates pass vanilla's own roll, which vanilla applies only above 1. The 1 that SpawnSystem's
+            // post-Instantiate delegate passes is no vanilla call, and that rule leaves it out.
+            if (CreatureExclusion.Has(chara, Excluded.Level)) {
+                if (fallbackLevel > 1) { chara.SetLevel(fallbackLevel); }
+                return;
+            }
             if (ValConfig.ControlSpawnerLevels.Value) {
                 CreatureSetupControl.CreatureSpawnerSetup(chara, delay: 1f);
                 return;

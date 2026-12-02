@@ -2,6 +2,7 @@ using HarmonyLib;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.AnimationAndSpeed;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.Sizes;
 using StarLevelSystem.modules.UI;
@@ -113,6 +114,10 @@ namespace StarLevelSystem.modules.Modifiers {
         }
 
         private static void Refresh(Character chara) {
+            // Everything below is the creature's modifiers and the stats they change, and Stats-excluded is always
+            // Modifiers-excluded too. Re-applying stats from an entry without the modifiers' shares would also take back
+            // what they gave a creature excluded after setup.
+            if (CreatureExclusion.Has(chara, Excluded.Modifiers)) { return; }
             CharacterCacheEntry previous = CompositeLazyCache.GetCacheEntry(chara);
             CharacterCacheEntry entry = CompositeLazyCache.GetAndSetLocalCache(chara, updateCache: true);
             // Not set up yet: its setup will build from the ZDO, which already carries the change.

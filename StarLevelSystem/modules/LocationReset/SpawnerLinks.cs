@@ -162,7 +162,7 @@ namespace StarLevelSystem.modules.LocationReset {
         //
         // The sweep runs ONCE over the block rather than once per spawner: a crypt can hold twenty
         // spawners, and twenty nine-sector scans to answer one question is not a trade worth making.
-        internal static int CollectLinked(List<ZDO> spawners, Vector2s zone, List<ZDO> doomed) {
+        internal static int CollectLinked(List<ZDO> spawners, Vector2s zone, List<ZDO> doomed, ZoneResetReport report) {
             if (ZDOMan.instance == null || spawners == null || spawners.Count == 0) { return 0; }
 
             HashSet<ZDO> seen = new HashSet<ZDO>(doomed);
@@ -177,7 +177,7 @@ namespace StarLevelSystem.modules.LocationReset {
                 if (linked.TryGetValue(spawner.m_uid, out HashSet<ZDOID> ids) == false) { continue; }
                 foreach (ZDOID id in ids) {
                     ZDO creature = ZDOMan.instance.GetZDO(id);
-                    if (Claimable(creature, seen) == false) { continue; }
+                    if (Claimable(creature, seen, report) == false) { continue; }
                     doomed.Add(creature);
                     seen.Add(creature);
                     added++;
@@ -198,7 +198,7 @@ namespace StarLevelSystem.modules.LocationReset {
                         Vector3 origin = zdo.GetVec3(SLS_SPAWNER_POS, NoPosition);
                         if (origin == NoPosition) { continue; }
                         if (NearAny(positions, origin, sqrEpsilon) == false) { continue; }
-                        if (Claimable(zdo, seen) == false) { continue; }
+                        if (Claimable(zdo, seen, report) == false) { continue; }
                         doomed.Add(zdo);
                         seen.Add(zdo);
                         added++;
@@ -209,12 +209,13 @@ namespace StarLevelSystem.modules.LocationReset {
             return added;
         }
 
-        private static bool Claimable(ZDO creature, HashSet<ZDO> seen) {
+        private static bool Claimable(ZDO creature, HashSet<ZDO> seen, ZoneResetReport report) {
             if (creature == null || creature.IsValid() == false) { return false; }
             if (seen.Contains(creature)) { return false; }
             // A pet, or a creature part-way through being tamed, is never a reset's to take -- and
-            // neither is a player who happens to be standing in the link's way.
-            return ResetTargets.IsProtectedLiving(creature) == false;
+            // neither is a player who happens to be standing in the link's way, or a creature another
+            // mod keeps.
+            return ResetTargets.IsProtectedLiving(creature, report) == false;
         }
 
         // XZ within the epsilon AND on the same side of the sky threshold. A dungeon's spawners sit
@@ -319,7 +320,7 @@ namespace StarLevelSystem.modules.LocationReset {
                     // Refresh the session id as well as the index. Reading SLS_SPAWNER after a reload
                     // otherwise yields last session's ZDOID, which resolves to nothing or, worse, to an
                     // unrelated ZDO that has since been handed the same id.
-                    if (zdo.GetZDOID(SLS_SPAWNER) != spawner.m_uid) {
+                    if (zdo.GetZDOID(SLS_SPAWNER) != spawner.m_uid && ResetTargets.KeptByMod(zdo, null) == false) {
                         ResetTargets.TakeOwnership(zdo);
                         zdo.Set(SLS_SPAWNER, spawner.m_uid);
                     }

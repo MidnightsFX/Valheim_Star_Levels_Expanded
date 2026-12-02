@@ -3,6 +3,7 @@ using Splatform;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections.Generic;
@@ -277,8 +278,11 @@ namespace StarLevelSystem.modules.Raids {
                             Logger.LogRaid($"{rmonitor.RaidSpawnDef.PrefabName} Failed spawn chance roll {rmonitor.RaidSpawnDef.SpawnChance} < {chance}");
                             continue;
                         }
+                        if (PickSpawnPoint(spawnPoints, out Vector3 selectedSpawn) == false) {
+                            Logger.LogRaid($"{rmonitor.RaidSpawnDef.PrefabName} has no spawn point left outside places another mod keeps spawns out; skipping this group.");
+                            continue;
+                        }
                         rmonitor.TriggerCount += 1;
-                        Vector3 selectedSpawn = spawnPoints[UnityEngine.Random.Range(0, spawnPoints.Count)];
                         // Do custom level if custom level chances are set. Level generators (inline or referenced)
                         // take precedence and overwrite the spawn's configured levelup chances when present.
                         SortedDictionary<int, float> levelupChance = LevelGeneratorResolver.BuildLevelupChance(rmonitor.RaidSpawnDef.LevelupGenerators, rmonitor.RaidSpawnDef.LevelupGeneratorRefs, out float generatorNight);
@@ -633,6 +637,19 @@ namespace StarLevelSystem.modules.Raids {
             List<SerializableVector3> points = new List<SerializableVector3>(count);
             for (int i = 0; i < count; i++) { points.Add(package.ReadVector3()); }
             StoreSpawnPoints(points);
+        }
+
+        // A stored point is asked again when a group uses it: another mod can have protected it since the search, and a
+        // raid's points last as long as the raid. A random point first, then the next open one after it.
+        private static bool PickSpawnPoint(List<SerializableVector3> points, out Vector3 point) {
+            point = Vector3.zero;
+            if (points == null || points.Count == 0) { return false; }
+            int start = UnityEngine.Random.Range(0, points.Count);
+            for (int i = 0; i < points.Count; i++) {
+                point = points[(start + i) % points.Count];
+                if (WorldProtection.IsArea(point, Protect.Spawns) == false) { return true; }
+            }
+            return false;
         }
 
         // Owner only. A search restarted by SpawnSearchOverdue and the one it replaced can both finish; the first result

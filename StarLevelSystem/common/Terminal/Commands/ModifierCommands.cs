@@ -1,5 +1,6 @@
 using StarLevelSystem.Data;
 using StarLevelSystem.modules;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Modifiers;
 using System;
 using System.Collections.Generic;
@@ -64,15 +65,18 @@ namespace StarLevelSystem.common
 
             List<Character> nearbyCreatures = SLSExtensions.GetCharactersInRange(args.Center, NearbyModifierRange);
             int applied = 0;
+            int leftAlone = 0;
             foreach (Character chara in nearbyCreatures)
             {
                 if (chara.IsPlayer()) { continue; }
+                if (CreatureExclusion.Has(chara, Excluded.Modifiers)) { leftAlone++; continue; }
                 // Through the API path so the change persists on creatures another player owns: it is replayed on
                 // the owner rather than written here, where only the owner's write sticks.
                 APIReciever.AddModifierToCreature(chara, modname.ToString(), (int)modtype);
                 applied++;
             }
             args.Output.Info($"Added {modtype} {modname} to {applied} nearby creatures.");
+            if (leftAlone > 0) { args.Output.Detail($"{leftAlone} nearby creatures have their modifiers left to another mod and were not changed."); }
         }
 
         // What nearby creatures carry first, then every other modifier, since a creature further off can be named by range.

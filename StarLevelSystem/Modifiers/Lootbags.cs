@@ -22,7 +22,8 @@ namespace StarLevelSystem.Modifiers
         [HarmonyPatch(typeof(CharacterDrop), nameof(CharacterDrop.GenerateDropList))]
         public static class CreatureLootMultiplied {
             public static void Postfix(CharacterDrop __instance, List<KeyValuePair<GameObject, int>> __result) {
-                if (__instance == null || __instance.m_character == null || __instance.m_character.IsPlayer()) {
+                // Still set here: the loot context's finalizer runs after every postfix.
+                if (LootPatches.VanillaLoot || __instance == null || __instance.m_character == null || __instance.m_character.IsPlayer()) {
                     return;
                 }
                 Dictionary<string, ModifierType> mods = CompositeLazyCache.GetCreatureModifiers(__instance.m_character);

@@ -1,6 +1,7 @@
 ﻿using Jotunn.Managers;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -65,6 +66,7 @@ namespace StarLevelSystem.modules.Sizes {
         // which is multiplied in wherever a size is put on a transform. The cap and every stored size stay in SLS's own
         // terms that way, and a world whose modifier changes resizes its creatures on their next load.
         internal static void SetSizeModification(GameObject obj, ZNetView zview, CharacterCacheEntry characterCache, bool update = false) {
+            if (CreatureExclusion.Has(obj.GetComponent<Character>(), Excluded.Stats)) { return; }
             Vector3 size = zview.m_zdo.GetVec3(SLS_SIZE, Vector3.zero);
 
             // Size setting exists and we are not updating it

@@ -3,6 +3,7 @@ using Jotunn.Managers;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System.Collections.Generic;
 using UnityEngine;
@@ -34,6 +35,9 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 // Can't make minibosses out of bosses, or out of the final boss's aspects: removing one that has not died
                 // stops that fight, and its death explosion would go off wherever the miniboss falls (see BossPhases).
                 if (killer.IsBoss() || BossPhases.IsAspect(killer)) { return; }
+                // A Nemesis is a copy SLS levels, modifies and names, and may replace the killer, so a killer another mod
+                // keeps out of any part of SLS is left alone.
+                if (CreatureExclusion.Get(killer) != Excluded.None) { return; }
 
                 float roll = UnityEngine.Random.Range(0f, 1f);
                 Logger.LogNemesis($"Rolling for potential Nemesis boss creation {roll} <= {NemesisSystemData.SLE_Nemesis_Settings.NemesisBossChance}");
@@ -159,19 +163,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 if (__instance == null || __instance.m_nview == null || __instance.m_nview.IsValid() == false) { return; }
                 if (__instance.m_nview.IsOwner() == false) { return; }   // report exactly once, from the owner
                 if (__instance.m_nview.GetZDO() == null) { return; }
-                string pinId = __instance.m_nview.GetZDO().GetString(SLS_NEMESIS_PIN, "");
-                if (string.IsNullOrEmpty(pinId)) { return; }
-
-                if (ZNet.instance != null && ZNet.instance.IsServer()) {
-                    NemesisRemoteSpawnControl.RemoveActiveBoss(pinId);
-                    return;
-                }
-                ZNetPeer server = ZNet.instance?.GetServerPeer();
-                if (server != null) {
-                    ZPackage pkg = new ZPackage();
-                    pkg.Write(pinId);
-                    ValConfig.ReportNemesisBossDeathRPC.SendPackage(server.m_uid, pkg);
-                }
+                NemesisRemoteSpawnControl.ReportBossGone(__instance.m_nview.GetZDO().GetString(SLS_NEMESIS_PIN, ""));
             }
         }
 

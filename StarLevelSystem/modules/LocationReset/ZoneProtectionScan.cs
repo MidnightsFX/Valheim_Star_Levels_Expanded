@@ -1,4 +1,5 @@
 ﻿using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System.Collections.Generic;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
@@ -63,6 +64,8 @@ namespace StarLevelSystem.modules.LocationReset {
         // component, because EffectArea only registers itself in Awake and the chunks the sweep scans
         // have nothing instantiated.
         internal static readonly Dictionary<int, float> PlayerBaseRadius = new Dictionary<int, float>();
+        // Every non-player creature prefab, so a reset reads the creature exclusion off creature ZDOs only.
+        internal static readonly HashSet<int> CreatureHashes = new HashSet<int>();
 
         private static bool prefabSetsBuilt = false;
 
@@ -126,6 +129,7 @@ namespace StarLevelSystem.modules.LocationReset {
             TerrainModifierHashes.Clear();
             KeyedDoorHashes.Clear();
             PlayerBaseRadius.Clear();
+            CreatureHashes.Clear();
             PrefabNamesByHash.Clear();
 
             foreach (GameObject prefab in ZNetScene.instance.m_prefabs) {
@@ -150,6 +154,7 @@ namespace StarLevelSystem.modules.LocationReset {
                     if (SpawnerHashes.Add(hash)) { SpawnerPrefabNames.Add(prefab.name); }
                 }
                 if (prefab.GetComponent<TerrainModifier>() != null) { TerrainModifierHashes.Add(hash); }
+                if (prefab.GetComponent<Character>() != null && prefab.GetComponent<Player>() == null) { CreatureHashes.Add(hash); }
                 Door door = prefab.GetComponent<Door>();
                 if (door != null && door.m_keyItem != null) { KeyedDoorHashes.Add(hash); }
                 float baseReach = PlayerBaseReach(prefab);
@@ -437,7 +442,13 @@ namespace StarLevelSystem.modules.LocationReset {
 
                     // Only Block is decided here. Preserve and Ignore both mean "this zone may be reset",
                     // and which objects inside it survive is ShouldPreserve's call at clear time.
-                    if (blocks) { return RecordBlock(result, category, zdo); }
+                    if (blocks) {
+                        // What another mod keeps stays whatever the reset does, so it holds nothing
+                        // back, through its base area either: an interior or grave over the ground
+                        // leaves the ground resettable.
+                        if (WorldProtection.IsKept(zdo)) { continue; }
+                        return RecordBlock(result, category, zdo);
+                    }
                 }
 
                 // Asked of every object, whatever it classified as and however far it stands from the
@@ -445,7 +456,8 @@ namespace StarLevelSystem.modules.LocationReset {
                 // not of where the piece stands. After the category check, so a piece that blocks in
                 // its own right is still reported under that category.
                 if (InsidePlayerBase(zdo, position, center)
-                        && ObjectBlocks(entries, ProtectionCategory.PlayerBaseEffect, zdo.m_prefab)) {
+                        && ObjectBlocks(entries, ProtectionCategory.PlayerBaseEffect, zdo.m_prefab)
+                        && WorldProtection.IsKept(zdo) == false) {
                     return RecordBlock(result, ProtectionCategory.PlayerBaseEffect, zdo);
                 }
             }
@@ -588,13 +600,18 @@ namespace StarLevelSystem.modules.LocationReset {
                     // ProtectedPrefabs blocks unconditionally, as in ScanSector.
                     bool blocks = LocationResetData.ExtraProtectedPrefabHashes.Contains(zdo.m_prefab)
                         || EntryBlocks(entry, category, zdo.m_prefab);
-                    if (blocks) { return RecordBlock(result, category, zdo); }
+                    if (blocks) {
+                        // A kept object holds nothing back, as in ScanSector.
+                        if (WorldProtection.IsKept(zdo)) { continue; }
+                        return RecordBlock(result, category, zdo);
+                    }
                 }
 
                 if (PlayerBaseRadius.TryGetValue(zdo.m_prefab, out float baseReach)
                         && distance <= baseReach + radius
                         && zdo.GetLong(ZDOVars.s_creator, 0L) != 0L
-                        && EntryBlocks(entry, ProtectionCategory.PlayerBaseEffect, zdo.m_prefab)) {
+                        && EntryBlocks(entry, ProtectionCategory.PlayerBaseEffect, zdo.m_prefab)
+                        && WorldProtection.IsKept(zdo) == false) {
                     return RecordBlock(result, ProtectionCategory.PlayerBaseEffect, zdo);
                 }
             }

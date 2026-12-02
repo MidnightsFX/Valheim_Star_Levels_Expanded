@@ -1,6 +1,7 @@
 ﻿using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.NemesisSystem;
 using System.Collections;
 using UnityEngine;
@@ -20,8 +21,8 @@ namespace StarLevelSystem.modules
             if (BossPhases.IsAspect(chara)) {
                 return false;
             }
-            // Another mod spawned this creature deliberately and owns whether it exists (see SetCreatureSpawnManaged).
-            if (CompositeLazyCache.IsSpawnManaged(chara)) {
+            // Another mod owns whether this creature exists (SetCreatureSpawnManaged, or its spawn rules excluded).
+            if (CreatureExclusion.Has(chara, Excluded.SpawnRules)) {
                 return false;
             }
             bool isTame = chara.IsTamed();
@@ -42,7 +43,7 @@ namespace StarLevelSystem.modules
             if (spawnrate > 1f) {
                 spawnrate -= 1f; // Normalize spawnrate to just the bonus
                 // For more than 100% spawn increases, 
-                while (spawnrate > 0) {
+                for (; spawnrate > 0; spawnrate -= 1f) {
                     float randv = UnityEngine.Random.value;
                     //Logger.LogDebug($"Spawn increase check {randv} <= {spawnrate} {randv <= spawnrate}");
                     if (randv <= spawnrate) {
@@ -51,6 +52,7 @@ namespace StarLevelSystem.modules
                             // Randomize position a little
                             position = DetermineOffsetPosition(position, 15f);
                         }
+                        if (WorldProtection.IsArea(position, Protect.Spawns)) { continue; }
                         Quaternion rotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
                         GameObject targetclone = PrefabLookup.FindOrWarn(ccEntry.RefCreatureName, "multiplied spawns");
                         // Every remaining extra spawn would miss the same way.
@@ -72,7 +74,6 @@ namespace StarLevelSystem.modules
                             }
                         }
                     }
-                    spawnrate -= 1f;
                 }
                 //return false;
             } else if (spawnrate < 1f) {
@@ -103,7 +104,7 @@ namespace StarLevelSystem.modules
                 if (spareTames && chara != null && chara.m_tamed) { yield break; }
                 // Re-checked here as well as where the deletion was chosen: a mod may mark its creature later in
                 // the frame it was instantiated in.
-                if (chara != null && CompositeLazyCache.IsSpawnManaged(chara)) { yield break; }
+                if (chara != null && CreatureExclusion.Has(chara, Excluded.SpawnRules)) { yield break; }
                 // Remove drops before destroying the creature to ensure that we don't litter drops everywhere
                 CharacterDrop cd = go.GetComponent<CharacterDrop>();
                 if (cd != null) { GameObject.Destroy(cd); }

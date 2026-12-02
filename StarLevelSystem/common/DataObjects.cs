@@ -107,6 +107,9 @@ namespace StarLevelSystem.common
         // SLS still gives it stats, modifiers and colour, but never deletes or multiplies it for spawn-rate or
         // disabled-spawn rules, and never rerolls or clamps its level. See APIReciever.SetCreatureSpawnManaged.
         public static readonly string SLS_SPAWN_MANAGED = "SLS_EXTMGD";
+        // The parts of SLS another mod keeps away from this creature (API.SetCreatureExcluded or a registered predicate).
+        // See CreatureExclusion.
+        public static readonly string SLS_EXCLUDE = "SLS_EXCLUDE";
         // Marks a creature SLS spawned awake on purpose. MonsterAI.m_fallAsleepDistance isn't networked, so a
         // client that later takes ownership re-instantiates from the prefab and would put the creature back to
         // sleep; this flag is what survives handoff and reload. See CreatureSleepPatches.
@@ -133,8 +136,8 @@ namespace StarLevelSystem.common
         // Rebuilt into a live index by SpawnerLinks.ReconnectRoutine at world load.
         public static readonly string SLS_SPAWNER = "SLS_SPAWNER";
         public static readonly string SLS_SPAWNER_POS = "SLS_SPAWNER_POS";
-        // The level a multi-phase boss started its fight at, kept on a phase that is pinned at level 1 so the phase
-        // after it can come back at the same level. See modules/BossPhases.cs.
+        // The level a multi-phase boss started its fight at, kept on each later phase so the next one comes back at it
+        // whatever that phase's own level became. See modules/BossPhases.cs.
         public static readonly string SLS_PHASE_LEVEL = "SLS_PHASE_LVL";
         // Set on a corpse SLS recoloured: 1, or 2 when the colour is emissive. The colour itself is stored in vanilla's
         // s_hue/s_saturation/s_value on the same ZDO. Only the peer the creature died on recolours its corpse, so every

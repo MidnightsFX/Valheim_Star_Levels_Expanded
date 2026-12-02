@@ -4,6 +4,7 @@ using Jotunn.Extensions;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.Modifiers;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -95,7 +96,7 @@ namespace StarLevelSystem.modules
 
 
                     CharacterCacheEntry ccd = CompositeLazyCache.GetCacheEntry(chara);
-                    if (ccd == null) { continue; }
+                    if (ccd == null || CreatureExclusion.Has(chara, Excluded.Appearance)) { continue; }
                     ccd.Colorization = Colorization.DetermineCharacterColorization(chara, chara.m_level);
                     CompositeLazyCache.UpdateCharacterCacheEntry(chara, ccd);
                     ApplyColorizationWithoutLevelEffects(chara.gameObject, ccd.Colorization);
@@ -103,17 +104,19 @@ namespace StarLevelSystem.modules
             }
         }
 
-        // Don't run the vanilla level effects since we are managing all of that ourselves
+        // Don't run the vanilla level effects since we are managing all of that ourselves, except on a creature whose
+        // looks are left to vanilla. LevelEffects.Start sets m_character before its first call here.
         [HarmonyPatch(typeof(LevelEffects), nameof(LevelEffects.SetupLevelVisualization))]
         public static class PreventDefaultLevelSetup
         {
-            public static bool Prefix() {
-                return false;
+            public static bool Prefix(LevelEffects __instance) {
+                return CreatureExclusion.Has(__instance.m_character, Excluded.Appearance);
             }
         }
 
         // Make level visuals deterministic?
         public static void ApplyLevelVisual(Character charc) {
+            if (CreatureExclusion.Has(charc, Excluded.Appearance)) { return; }
             LevelEffects charLevelEf = charc.gameObject.GetComponentInChildren<LevelEffects>();
             if (charLevelEf == null || charLevelEf.m_levelSetups == null || charLevelEf.m_levelSetups.Count <= 0) { return; }
 
@@ -142,8 +145,10 @@ namespace StarLevelSystem.modules
         // code are native objects that live until scene unload, so the old per-pass copies leaked.
         private const string SLSInstancedMaterialSuffix = " (SLSColor)";
 
+        // A ragdoll has no Character, and takes the colour its creature was given.
         internal static void ApplyColorizationWithoutLevelEffects(GameObject cgo, ColorDef colorization) {
             if (ValConfig.EnableColorization.Value == false) { return; }
+            if (CreatureExclusion.Has(cgo.GetComponent<Character>(), Excluded.Appearance)) { return; }
             ApplyColorization(cgo, colorization);
         }
 
@@ -152,7 +157,7 @@ namespace StarLevelSystem.modules
             foreach (Character chara in Character.GetAllCharacters()) {
                 if (chara == null || chara.IsPlayer()) { continue; }
                 CharacterCacheEntry entry = CompositeLazyCache.GetCacheEntry(chara);
-                if (entry == null) { continue; }
+                if (entry == null || CreatureExclusion.Has(chara, Excluded.Appearance)) { continue; }
                 ApplyColorization(chara.gameObject, ValConfig.EnableColorization.Value ? entry.Colorization : defaultColorization);
             }
         }

@@ -1,6 +1,7 @@
 ﻿using HarmonyLib;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,6 +17,7 @@ namespace StarLevelSystem.modules.Damage {
         [HarmonyPatch(typeof(Attack), nameof(Attack.GetLevelDamageFactor))]
         public static class ModifyDamagePerLevel {
             public static bool Prefix(Attack __instance, ref float __result) {
+                if (CreatureExclusion.Has(__instance.m_character, Excluded.Stats)) { return true; }
                 __result = DetermineDamageFactor(__instance.m_character);
                 return false;
             }
@@ -95,13 +97,14 @@ namespace StarLevelSystem.modules.Damage {
         public static class CharacterDamageModificationApply {
             private static void Prefix(HitData hit, Character __instance) {
                 if (hit == null) { return; }
-                CharacterCacheEntry attackerCharacter = CompositeLazyCache.GetCacheEntry(hit.GetAttacker());
+                Character attacker = hit.GetAttacker();
+                CharacterCacheEntry attackerCharacter = CompositeLazyCache.GetCacheEntry(attacker);
                 CharacterCacheEntry damagedCharacter = CompositeLazyCache.GetCacheEntry(__instance);
 
                 // Attacker-side bonuses are skipped for hits SLS synthesized (LifeLink transfers):
                 // the source hit already carried them when it first went through Character.Damage.
                 if (attackerCharacter != null && attackerCharacter.CreatureDamageBonus != null && attackerCharacter.CreatureDamageBonus.Count > 0
-                    && DamageModifications.IsSynthesized(hit) == false) {
+                    && DamageModifications.IsSynthesized(hit) == false && CreatureExclusion.Has(attacker, Excluded.Stats) == false) {
                     if (ValConfig.EnableDebugOutputForDamage.Value) {
                         Logger.LogDebug($"{__instance.name} Hit:{hit.GetTotalDamageOptions()} Adding {attackerCharacter.GetDamageBonusDescription()}");
                     }
@@ -109,7 +112,7 @@ namespace StarLevelSystem.modules.Damage {
                 }
 
                 // Apply damage recieved Modifiers for the target
-                if (damagedCharacter != null) {
+                if (damagedCharacter != null && CreatureExclusion.Has(__instance, Excluded.Stats) == false) {
                     DamageModifications.ApplyDamageModifiers(hit, __instance, damagedCharacter.DamageRecievedModifiers);
                 }
             }

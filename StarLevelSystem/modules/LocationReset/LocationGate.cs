@@ -1,5 +1,6 @@
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
+using StarLevelSystem.modules.Exclusion;
 using System.Collections.Generic;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
@@ -83,15 +84,21 @@ namespace StarLevelSystem.modules.LocationReset {
                 if (lastReset <= 0L) { return Nothing(); }
                 if (entry.IsDue(lastReset, cfg.Now, rate) == false) { return Nothing(); }
             }
-            return EvaluateFor(zone, instance.m_location, proxy.GetPosition(), entry, cfg, force);
+            return EvaluateFor(zone, instance.m_location, proxy, entry, cfg, force);
         }
 
-        // The verdict for a location already known to be due. position is the proxy's, which is where
-        // the clear and the rebuild measure from.
-        internal static Verdict EvaluateFor(Vector2s zone, ZoneSystem.ZoneLocation location, Vector3 position,
+        internal const string KeptByModReason = "another mod keeps its proxy from resets";
+
+        // The verdict for a location already known to be due. The proxy's position is where the clear
+        // and the rebuild measure from.
+        internal static Verdict EvaluateFor(Vector2s zone, ZoneSystem.ZoneLocation location, ZDO proxy,
                                             LocationResetData.ResolvedResetEntry entry, LocationResetConfigSnapshot cfg,
                                             bool force) {
             Verdict verdict = new Verdict() { Name = entry.Name, GroupName = entry.GroupName };
+            // A rebuild retires the proxy for the fresh one, and keeping it beside that would build the
+            // location twice.
+            if (WorldProtection.IsKept(proxy)) { return Hold(verdict, KeptByModReason, false); }
+            Vector3 position = proxy.GetPosition();
             bool terrainOnly = entry.Mode == LocationResetMode.TerrainOnly;
             verdict.HasInterior = HasInterior(zone, location);
             bool touchesInterior = verdict.HasInterior && entry.ResetInterior && terrainOnly == false;
@@ -273,7 +280,12 @@ namespace StarLevelSystem.modules.LocationReset {
                 ZDO zdo = zdoBuffer[i];
                 if (zdo == null || zdo.IsValid() == false) { continue; }
                 if (zdo.GetPosition().y <= ZoneProtectionScan.SkyThreshold) { continue; }
-                if (ResetTargets.SurvivesInteriorClear(zdo, entry, ownerKey)) { keeps = true; break; }
+                // What another mod keeps is that mod's to look after while the rooms are rebuilt, so it holds
+                // nothing back.
+                if (ResetTargets.SurvivesInteriorClear(zdo, entry, ownerKey) && WorldProtection.IsKept(zdo) == false) {
+                    keeps = true;
+                    break;
+                }
             }
             zdoBuffer.Clear();
             return keeps;

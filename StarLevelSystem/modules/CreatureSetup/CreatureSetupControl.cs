@@ -1,6 +1,7 @@
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.AnimationAndSpeed;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.Modifiers;
 using StarLevelSystem.modules.Sizes;
@@ -16,20 +17,26 @@ namespace StarLevelSystem.modules.CreatureSetup {
         // Made internal so the queue worker can drive it.
         internal static bool RunCharacterSetup(Character __instance, CharacterCacheEntry cDetails) {
             if (__instance == null || __instance.m_nview == null || __instance.m_nview.IsValid() == false || cDetails == null || cDetails.Level == 0) { return false; }
+            Excluded excluded = CreatureExclusion.Get(__instance);
 
-            cDetails.CreatureNameLocalizable = CreatureModifiers.BuildCreatureLocalizableName(__instance, cDetails.CreatureModifiers);
+            if ((excluded & Excluded.Appearance) == 0) {
+                cDetails.CreatureNameLocalizable = CreatureModifiers.BuildCreatureLocalizableName(__instance, cDetails.CreatureModifiers);
+            }
 
-            CreatureModifiers.RunOnceModifierSetup(__instance, cDetails);
-
-            CreatureModifiers.SetupModifiers(__instance, cDetails, CompositeLazyCache.GetCreatureModifiers(__instance));
-            SpeedModifications.ApplySpeedModifications(__instance, cDetails);
-            DamageModifications.ApplyDamageModification(__instance, cDetails);
-            SizeModifications.SetSizeModification(__instance.gameObject, __instance.m_nview, cDetails);
-            HealthModifications.ApplyHealthModifications(__instance, cDetails);
+            if ((excluded & Excluded.Modifiers) == 0) {
+                CreatureModifiers.RunOnceModifierSetup(__instance, cDetails);
+                CreatureModifiers.SetupModifiers(__instance, cDetails, CompositeLazyCache.GetCreatureModifiers(__instance));
+            }
+            if ((excluded & Excluded.Stats) == 0) {
+                SpeedModifications.ApplySpeedModifications(__instance, cDetails);
+                DamageModifications.ApplyDamageModification(__instance, cDetails);
+                SizeModifications.SetSizeModification(__instance.gameObject, __instance.m_nview, cDetails);
+                HealthModifications.ApplyHealthModifications(__instance, cDetails);
+            }
 
             UIHudControl.InvalidateCacheEntry(__instance);
 
-            if (__instance.m_level <= 1) { return true; }
+            if (__instance.m_level <= 1 || (excluded & Excluded.Appearance) != 0) { return true; }
             Colorization.ApplyColorizationWithoutLevelEffects(__instance.gameObject, cDetails.Colorization);
             Colorization.ApplyLevelVisual(__instance);
 
@@ -38,6 +45,7 @@ namespace StarLevelSystem.modules.CreatureSetup {
 
         internal static void CreatureSpawnerSetup(Character chara, int leveloverride = 0, bool multiply = true, float delay = 0.1f, Dictionary<string, ModifierType> requiredModifiers = null, List<string> notAllowedModifiers = null) {
             if (chara == null) { return; }
+            if ((CreatureExclusion.Get(chara) & Excluded.Setup) == Excluded.Setup) { return; }
             // Pre-populate the cache eagerly so the spawn-time params (level / required mods / not-allowed mods)
             // are stored before Enqueue. Character.Awake's postfix already enqueued a setup with no overrides
             // during Instantiate; if we don't write our params into the cache first, dedupe will drop this call

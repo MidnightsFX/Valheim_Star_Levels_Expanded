@@ -2,6 +2,7 @@ using HarmonyLib;
 using JetBrains.Annotations;
 using Jotunn.Managers;
 using StarLevelSystem.common;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Modifiers;
 using System.Collections.Generic;
 using UnityEngine;
@@ -132,7 +133,7 @@ namespace StarLevelSystem.Modifiers
             ZDO zdo = Zdo;
             if (zdo == null) { return; }
             float value = zdo.GetFloat(SLS_SHIELD, -1f);
-            if (creature.m_nview.IsOwner() && creature.IsDead() == false) {
+            if (creature.m_nview.IsOwner() && creature.IsDead() == false && (CreatureExclusion.Get(creature, zdo) & Excluded.Modifiers) == 0) {
                 float max = Maximum;
                 float next = value;
                 if (value < 0f || value > max) {
@@ -165,6 +166,7 @@ namespace StarLevelSystem.Modifiers
         internal void Absorb(HitData hit) {
             ZDO zdo = Zdo;
             if (zdo == null || creature.m_nview.IsOwner() == false || creature.IsDead() || Game.instance == null) { return; }
+            if ((CreatureExclusion.Get(creature, zdo) & Excluded.Modifiers) != 0) { return; }
             // Any hit pauses the refill, one that finds the shield empty included.
             lastHit = Time.time;
             float value = zdo.GetFloat(SLS_SHIELD, -1f);

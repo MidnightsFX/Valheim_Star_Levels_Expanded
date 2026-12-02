@@ -1,4 +1,5 @@
 using HarmonyLib;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Sizes;
 using System;
 using System.Collections.Generic;
@@ -56,8 +57,8 @@ namespace StarLevelSystem.modules.Loot
                 pendingRemains = remains;
                 pendingRemainsLevel = __instance.GetLevel();
                 // Read off the troll's transform, so the corpse matches what players saw: star growth, Big and the
-                // world's size factor alike.
-                pendingRemainsScale = SizeModifications.CurrentScaleMultiplier(__instance.gameObject);
+                // world's size factor alike. A troll whose size is another mod's leaves vanilla's corpse.
+                pendingRemainsScale = CreatureExclusion.Has(__instance, Excluded.Stats) ? 1f : SizeModifications.CurrentScaleMultiplier(__instance.gameObject);
             }
 
             // A finalizer, so a throw inside OnDeath cannot leave the next object of that name to take the level.

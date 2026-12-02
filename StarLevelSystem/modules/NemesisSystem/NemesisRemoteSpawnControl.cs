@@ -3,6 +3,7 @@ using Jotunn.Managers;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections;
@@ -128,6 +129,21 @@ namespace StarLevelSystem.modules.NemesisSystem {
             ValConfig.BroadcastNemesisBossPinRemove(pinId);
         }
 
+        // RemoveActiveBoss from whichever machine finds the boss gone: a client reports it to the server, as the owner of
+        // a dying boss does.
+        internal static void ReportBossGone(string pinId) {
+            if (string.IsNullOrEmpty(pinId) || ZNet.instance == null) { return; }
+            if (ZNet.instance.IsServer()) {
+                RemoveActiveBoss(pinId);
+                return;
+            }
+            ZNetPeer server = ZNet.instance.GetServerPeer();
+            if (server == null) { return; }
+            ZPackage pkg = new ZPackage();
+            pkg.Write(pinId);
+            ValConfig.ReportNemesisBossDeathRPC.SendPackage(server.m_uid, pkg);
+        }
+
         // Re-add any dormant spawner ZDOs (placed but missing from the in-memory registry, e.g. after a
         // registry-file loss) so their reserved slots are still counted against the caps.
         // Coroutine: GetAllZDOsWithPrefabIterative is designed to be pumped one slice per frame -
@@ -191,6 +207,8 @@ namespace StarLevelSystem.modules.NemesisSystem {
             string pinId = Guid.NewGuid().ToString("N");
             string bossName = boss.BossSpawn != null ? boss.BossSpawn.CustomName : "";
             Vector3 placePos = groundPoint + Vector3.up * PlacementHeightOffset;
+            // The placeholder is kept out of places another mod protects too; under one it waits on the ground instead.
+            if (WorldProtection.IsArea(placePos, Protect.Spawns)) { placePos = groundPoint; }
 
             if (ZNet.instance.IsDedicated()) {
                 ZNetPeer peer = SLSExtensions.GetNearestReadyPeer(groundPoint);
@@ -340,13 +358,14 @@ namespace StarLevelSystem.modules.NemesisSystem {
             if (hmap == null || foundBiome == Heightmap.Biome.None || foundBiome != targetBiome) { return false; }
 
             float terrainHeight = location.y;
-            if (!ZoneSystem.instance.FindFloor(new Vector3(location.x, location.y + 100f, location.z), out float solidHeight)) {
+            if (!WorldProtection.FindSpawnFloor(new Vector3(location.x, location.y + 100f, location.z), out float solidHeight)) {
                 return false;
             }
             float terrainDiff = solidHeight - terrainHeight;
             // Blocked by an existing object / too far off the ground.
             if (terrainDiff > 1f) { return false; }
             if (terrainDiff > 0f) { location.y = solidHeight; }
+            if (WorldProtection.IsArea(location, Protect.Spawns)) { return false; }
 
             float waterLevel = ZoneSystem.instance.m_waterLevel;
             if (BiomeRegistry.TerrainOf(foundBiome) == Heightmap.Biome.Ocean) {

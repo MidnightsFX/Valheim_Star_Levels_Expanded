@@ -40,6 +40,7 @@ namespace StarLevelSystem.modules {
             RemoveModifier,
             SetModifierConfig,
             ClearModifierConfig,
+            SetExcluded,
         }
 
         [HarmonyPatch(typeof(Character), nameof(Character.Awake))]
@@ -210,6 +211,9 @@ namespace StarLevelSystem.modules {
                         APIReciever.ClearCreatureModifierConfig(chara, modifierName, oneKey ? key : null);
                         break;
                     }
+                case Op.SetExcluded:
+                    APIReciever.SetCreatureExcluded(chara, args.ReadInt());
+                    break;
                 default:
                     Logger.LogWarning($"SLS-API: unknown replayed call {(int)op} for {chara.name}.");
                     break;

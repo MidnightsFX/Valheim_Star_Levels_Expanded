@@ -1,3 +1,5 @@
+using StarLevelSystem.modules;
+using StarLevelSystem.modules.Exclusion;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -11,6 +13,44 @@ namespace StarLevelSystem.common
             _ = new SLSCommand("sls-help",
                 "Format: [optional: area] Lists the StarLevelSystem console commands, optionally just one area. eg: sls-help loc",
                 Help, CommandArea.Meta, HelpOptions);
+
+            _ = new SLSCommand("sls-api",
+                "Format: [optional: near] Shows the API version, what other mods registered, and with near, which parts of nearby creatures other mods keep. eg: sls-api near",
+                ApiStatus, CommandArea.Meta, input => input.Length <= 2 ? new List<string>() { "near" } : new List<string>());
+        }
+
+        private const float ApiNearRange = 20f;
+
+        private static void ApiStatus(SLSCommandArgs args)
+        {
+            args.Output.Info($"Star Level System API version {APIReciever.ApiVersion}.");
+            args.Output.Detail("  Guarantees: " + string.Join(", ", APIReciever.AllCapabilities.Select(cap => $"{cap.Key} {cap.Value}")));
+            args.Output.Detail("  Creature exclusions from: " + Listed(CreatureExclusion.Sources));
+            args.Output.Detail("  Area protections from: " + Listed(WorldProtection.AreaSources));
+            args.Output.Detail("  Object protections from: " + Listed(WorldProtection.ObjectSources));
+
+            if (string.Equals(args.Args.GetString(0, null), "near", StringComparison.OrdinalIgnoreCase) == false) { return; }
+            if (args.HasCenter == false)
+            {
+                args.Output.Error("near needs a player position.");
+                return;
+            }
+            int shown = 0;
+            foreach (Character chara in SLSExtensions.GetCharactersInRange(args.Center, ApiNearRange))
+            {
+                if (chara.IsPlayer()) { continue; }
+                Excluded excluded = CreatureExclusion.Get(chara);
+                if (excluded == Excluded.None) { continue; }
+                args.Output.Detail($"  {chara.name} ({chara.GetZDOID()}): {excluded}");
+                shown++;
+            }
+            args.Output.Info(shown == 0 ? $"No creature within {ApiNearRange}m is left to another mod." : $"{shown} creatures within {ApiNearRange}m are left to other mods.");
+        }
+
+        private static string Listed(IEnumerable<string> sources)
+        {
+            string listed = string.Join(", ", sources);
+            return listed.Length == 0 ? "none" : listed;
         }
 
         private static List<string> HelpOptions(string[] input)

@@ -78,6 +78,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                 LevelSelection.SelectCreatureBiomeSettings(chara.gameObject, out _, out CreatureSpecificSetting creatureSettings, out BiomeSpecificSetting biomeSettings, out Heightmap.Biome biome);
                 if (chara.GetLevel() <= LevelSelection.GetMaxCreatureLevel(chara, creatureSettings, biomeSettings, biome)) { continue; }
                 CharacterCacheEntry cce = CompositeLazyCache.GetAndSetLocalCache(chara, updateCache: true);
+                if (cce == null) { continue; }
 
                 CreatureSetupControl.CreatureSetup(chara, cce.Level);
                 //LevelUI.InvalidateCacheEntry(chara);

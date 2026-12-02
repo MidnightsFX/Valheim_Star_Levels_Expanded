@@ -1,6 +1,7 @@
 ﻿using StarLevelSystem.common;
 using StarLevelSystem.modules;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System.Collections.Generic;
 using UnityEngine;
@@ -116,6 +117,7 @@ namespace StarLevelSystem.Modifiers
                 // loop up without needing a fresh setup pass; until then the tick is a no-op.
                 if (creature_znet == null || creature_znet.IsValid() == false || creature_znet.IsOwner() == false) { return; }
                 if (summonableCreatures.Count == 0 || maxSummoned <= 0) { return; }
+                if (CreatureExclusion.Has(summonerCharacter, Excluded.Modifiers)) { return; }
                 // The invoke outlives logout/shutdown until the GameObject is destroyed.
                 if (ZDOMan.instance == null || ZoneSystem.instance == null) { return; }
 
@@ -315,6 +317,7 @@ namespace StarLevelSystem.Modifiers
             private ZDOID SpawnCreatureRandomly() {
                 GameObject toSummon = summonableCreatures[UnityEngine.Random.Range(0, summonableCreatures.Count)];
                 Vector3 spawnPosition = FindSummonPosition(toSummon);
+                if (WorldProtection.IsArea(spawnPosition, Protect.Spawns)) { return ZDOID.None; }
                 GameObject spawnedCreature = Instantiate(toSummon, spawnPosition, Quaternion.identity);
                 if (spawnedCreature == null) { return ZDOID.None; }
 

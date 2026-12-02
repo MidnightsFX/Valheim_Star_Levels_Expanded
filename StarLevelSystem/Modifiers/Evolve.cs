@@ -4,6 +4,7 @@ using StarLevelSystem.Data;
 using StarLevelSystem.modules;
 using StarLevelSystem.modules.AnimationAndSpeed;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.Modifiers;
@@ -57,6 +58,9 @@ namespace StarLevelSystem.Modifiers {
         // Runs on the killer's owner.
         private static void CountKill(Character chara) {
             if (chara == null || chara.m_nview == null || chara.m_nview.IsValid() == false || chara.m_nview.IsOwner() == false) { return; }
+            // A kill only counts towards a level-up, which is not SLS's to give a Level-excluded creature; its count holds,
+            // as at the max level.
+            if ((CreatureExclusion.Get(chara) & (Excluded.Modifiers | Excluded.Level)) != 0) { return; }
             Dictionary<string, ModifierType> mods = CompositeLazyCache.GetCreatureModifiers(chara);
             if (mods != null && mods.Keys.Contains(ModifierNames.Evolving.ToString())) {
                 CreatureModConfig cmcfg = CreatureModifierOverrides.GetEffectiveConfig(chara, ModifierNames.Evolving.ToString(), mods[ModifierNames.Evolving.ToString()]);
@@ -94,10 +98,13 @@ namespace StarLevelSystem.Modifiers {
                         // A rolled modifier's peer refresh has replaced the entry here; re-apply from that one.
                         scd = CompositeLazyCache.GetCacheEntry(chara) ?? scd;
                     }
-                    SpeedModifications.ApplySpeedModifications(chara, scd);
-                    DamageModifications.ApplyDamageModification(chara, scd);
-                    SizeModifications.SetSizeModification(chara.gameObject, chara.m_nview, scd, true);
-                    HealthModifications.ForceApplyHealthModifications(chara, scd);
+                    // No entry when nothing of SLS's setup is left to the creature: the speed re-apply would throw on it.
+                    if (scd != null) {
+                        SpeedModifications.ApplySpeedModifications(chara, scd);
+                        DamageModifications.ApplyDamageModification(chara, scd);
+                        SizeModifications.SetSizeModification(chara.gameObject, chara.m_nview, scd, true);
+                        HealthModifications.ForceApplyHealthModifications(chara, scd);
+                    }
                     chara.Heal(chara.GetMaxHealth() * 5f);
                     // Moves the hud to the new level from this entry. Left to notice the level itself, it would throw
                     // the entry away and build another.

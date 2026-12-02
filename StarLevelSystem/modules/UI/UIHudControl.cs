@@ -2,6 +2,7 @@
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.Modifiers;
 using System;
@@ -146,6 +147,8 @@ namespace StarLevelSystem.modules.UI {
         // Keyed by the full ZDOID (not the bare uint ZDOID.ID) so creatures created by different
         // peers with the same per-peer ID counter value don't collide. See CompositeLazyCache.
         public static Dictionary<ZDOID, StarLevelHud> characterExtendedHuds = new Dictionary<ZDOID, StarLevelHud>(ZDOIDComparer.Instance);
+        // Shared, so never written to: what the per-frame hud path reads for a creature with no readable modifiers.
+        private static readonly Dictionary<string, ModifierType> NoModifiers = new Dictionary<string, ModifierType>();
         private static GameObject HealthText;
         static Sprite defaultStar;
 
@@ -200,6 +203,8 @@ namespace StarLevelSystem.modules.UI {
             if (chara == null || chara.GetZDOID() == ZDOID.None) { return; }
             ZDOID id = chara.GetZDOID();
             if (characterExtendedHuds.ContainsKey(id) == false) { return; }
+            // Excluded after SLS built its hud; the next hud update drops it.
+            if (CreatureExclusion.Has(chara, Excluded.Hud)) { return; }
 
             StarLevelHud extendedHUD = characterExtendedHuds[id];
             CharacterCacheEntry cce = CompositeLazyCache.GetCacheEntry(id);
@@ -538,8 +543,35 @@ namespace StarLevelSystem.modules.UI {
             if (ehud.m_level3) { ehud.m_level3.gameObject.SetActive(level == 3); }
         }
 
+        // SLS's stars take one of level_3's two stars off the shared template (UIPatches.EnableLevelDisplay); a hud left
+        // to vanilla needs it back.
+        internal static void RestoreVanillaStars(EnemyHud.HudData ehud) {
+            if (EnemyHudChanges.StarsOff || ehud.m_level3 == null) { return; }
+            Transform second = ehud.m_level3.Find("star");
+            if (second != null) { second.gameObject.SetActive(true); }
+        }
+
+        // For a creature excluded from the hud after SLS built its hud, so SLS's stars and bars do not show beside vanilla's.
+        private static void DropExtendedHud(EnemyHud.HudData ehud) {
+            ZDOID id = ehud.m_character.GetZDOID();
+            if (characterExtendedHuds.TryGetValue(id, out StarLevelHud hud) == false) { return; }
+            foreach (KeyValuePair<int, GameObject> slot in hud.Starlevel) {
+                if (slot.Value != null) { slot.Value.SetActive(false); }
+            }
+            if (hud.StarLevelN != null) { hud.StarLevelN.SetActive(false); }
+            if (hud.EvolveBar != null) { hud.EvolveBar.SetActive(false); }
+            RestoreVanillaStars(ehud);
+            RemoveExtendedHudFromCache(id);
+        }
+
         public static void UpdateHudForAllLevels(EnemyHud.HudData ehud) {
             if (ehud == null || ehud.m_character == null) return;
+            Excluded excluded = CreatureExclusion.Get(ehud.m_character);
+            if ((excluded & Excluded.Hud) != 0) {
+                ShowVanillaLevelStars(ehud);
+                if (characterExtendedHuds.Count > 0) { DropExtendedHud(ehud); }
+                return;
+            }
             // With SLS's stars turned off the hud's own level_2 and level_3 work as in vanilla, whose per-frame toggles the
             // UpdateHuds transpiler replaced with this call.
             if (EnemyHudChanges.StarsOff) { ShowVanillaLevelStars(ehud); }
@@ -556,7 +588,7 @@ namespace StarLevelSystem.modules.UI {
             // ZDO string actually changed - this method runs per visible creature per frame.
             characterExtendedHuds.TryGetValue(czid, out StarLevelHud known_hud);
             Dictionary<string, ModifierType> mods = GetModifiersCached(known_hud, ehud.m_character);
-            if (mods == null) { mods = new Dictionary<string, ModifierType>(); }
+            if (mods == null) { mods = NoModifiers; }
             StarLevelHud extended_hud;
             if (characterExtendedHuds.ContainsKey(czid)) {
                 // Logger.LogInfo($"Hud already exists for {czoid}, loading");
@@ -600,8 +632,9 @@ namespace StarLevelSystem.modules.UI {
                     return;
                 }
 
-                // Only assign when changed: a TMP text write re-runs layout even for an identical string.
-                if (extended_hud.HudLink.m_name.text != extended_hud.CreatureNameLocalized) {
+                // Only assign when changed: a TMP text write re-runs layout even for an identical string. Vanilla writes
+                // its own hover name right after this call, which is the whole name of a creature excluded from SLS's looks.
+                if ((excluded & Excluded.Appearance) == 0 && extended_hud.HudLink.m_name.text != extended_hud.CreatureNameLocalized) {
                     extended_hud.HudLink.m_name.text = extended_hud.CreatureNameLocalized;
                 }
             } else {
@@ -959,7 +992,7 @@ namespace StarLevelSystem.modules.UI {
 
         // For API.GetCreatureEvolveProgress: the fill SLS's evolve bar shows for the creature, or -1 when it shows none.
         internal static float GetEvolveProgress(Character chara) {
-            if (ValConfig.EnableEvolvingProgressBar.Value == false) { return -1f; }
+            if (ValConfig.EnableEvolvingProgressBar.Value == false || CreatureExclusion.Has(chara, Excluded.Hud)) { return -1f; }
             if (CompositeLazyCache.TryGetCreatureModifier(chara, EvolvingKey, out ModifierType evolvingType) == false) { return -1f; }
             int kills = chara.m_nview.GetZDO().GetInt(EvolveKillsKey, 0);
             return EvolveProgress(chara, evolvingType, kills, chara.GetLevel());
@@ -968,8 +1001,9 @@ namespace StarLevelSystem.modules.UI {
         // For API.GetCreatureHudInfo: what SLS's star row shows for a creature, for a UI mod that draws it itself. Follows
         // UpdateHudModifiers: the star slots go to the modifiers SLS has a definition for, in their stored order, and above
         // five stars the ones with an icon follow the numbered star. Only reads, so it never builds the creature's cache
-        // entry; "ready" is false until SLS has.
+        // entry; "ready" is false until SLS has. Null for a creature whose hud SLS leaves to vanilla.
         internal static Dictionary<string, object> GetHudInfo(Character chara) {
+            if (CreatureExclusion.Has(chara, Excluded.Hud)) { return null; }
             int level = chara.GetLevel();
             int stars = Mathf.Max(0, level - 1);
             bool highLevel = level > 6;

@@ -3,6 +3,7 @@ using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.AnimationAndSpeed;
 using StarLevelSystem.modules.Damage;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.Modifiers;
@@ -143,9 +144,10 @@ namespace StarLevelSystem.modules.CreatureSetup {
 
         // Sets stats of one group on this peer's view of the creature and, on its owner, stores them on the ZDO. A null
         // value is a reset. Shared with the API setters, which reach the owner through APIOwnerRelay instead of an RPC
-        // to everyone. False when the creature has no live ZDO to work from.
+        // to everyone. False when the creature has no live ZDO to work from or its stats are left to another mod.
         internal static bool Apply(Character chara, StatGroup group, Dictionary<int, float?> stats) {
             if (chara == null || chara.m_nview == null || chara.m_nview.IsValid() == false) { return false; }
+            if (CreatureExclusion.Has(chara, Excluded.Stats)) { return false; }
             if (ValidStats(chara, group, stats) == false) { return false; }
             bool owner = chara.m_nview.IsOwner();
             // The owner writes first, so its rebuild below already reads the new values back.

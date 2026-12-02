@@ -1,6 +1,7 @@
 using StarLevelSystem.Data;
 using StarLevelSystem.modules;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Health;
 using StarLevelSystem.modules.LevelSystem;
 using StarLevelSystem.modules.Sizes;
@@ -55,6 +56,12 @@ namespace StarLevelSystem.common
             if (closest == null)
             {
                 args.Output.Error($"No creatures found within {range}m.");
+                return;
+            }
+
+            if (CreatureExclusion.Has(closest, Excluded.Level))
+            {
+                args.Output.Error($"{closest.name}'s level is left to another mod; Star Level System does not change it.");
                 return;
             }
 
@@ -164,6 +171,11 @@ namespace StarLevelSystem.common
                 args.Output.Error($"No creatures found within {range}m.");
                 return;
             }
+            if (CreatureExclusion.Has(closest, Excluded.Stats))
+            {
+                args.Output.Error($"{closest.name}'s stats are left to another mod; Star Level System does not change them.");
+                return;
+            }
             CharacterCacheEntry entry = CompositeLazyCache.GetAndSetLocalCache(closest);
             if (entry == null || entry.Level <= 0)
             {
@@ -222,11 +234,7 @@ namespace StarLevelSystem.common
             bool size = (group == StatGroup.Base && stat == (int)CreatureBaseAttribute.Size)
                 || (group == StatGroup.PerLevel && stat == (int)CreaturePerLevelAttribute.SizePerLevel);
 
-            if (health && BossPhases.IsPinned(chara))
-            {
-                args.Output.Warning("This is a pinned boss phase, which always keeps its vanilla health.");
-            }
-            else if (health && chara.m_nview.IsOwner())
+            if (health && chara.m_nview.IsOwner())
             {
                 // Max health lives in the ZDO, so only the owner has the new value yet.
                 args.Output.Detail($"Max health is now {chara.GetMaxHealth():0}.");

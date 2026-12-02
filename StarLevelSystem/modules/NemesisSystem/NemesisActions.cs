@@ -3,6 +3,7 @@ using Jotunn.Managers;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
 using StarLevelSystem.modules.CreatureSetup;
+using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.LevelSystem;
 using System.Collections.Generic;
 using System.Linq;
@@ -74,6 +75,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
             float distance = Vector3.Distance(chara.transform.position, Player.m_localPlayer.transform.position);
             if (distance > NemesisSystemData.SLE_Nemesis_Settings.NemesisInfluenceRadius) { return; }
             if (distance < NemesisSystemData.SLE_Nemesis_Settings.NemesisMinSpawnDistance) { return; }
+            if (WorldProtection.IsArea(chara.transform.position, Protect.Spawns)) { return; }
 
             List<string> playerPrivateKeys = Player.m_localPlayer.GetPrivateKeysSanitize();
             Heightmap.Biome targetBiome = BiomeLookup.AtPosition(chara.transform.position);

@@ -136,7 +136,7 @@ namespace StarLevelSystem.common
         // Rebuilt into a live index by SpawnerLinks.ReconnectRoutine at world load.
         public static readonly string SLS_SPAWNER = "SLS_SPAWNER";
         public static readonly string SLS_SPAWNER_POS = "SLS_SPAWNER_POS";
-        // The level a multi-phase boss started its fight at, kept on each later phase so the next one comes back at it
+        // The level a multi-phase boss's first phase died at, kept on each later phase so the next one comes back at it
         // whatever that phase's own level became. See modules/BossPhases.cs.
         public static readonly string SLS_PHASE_LEVEL = "SLS_PHASE_LVL";
         // Set on a corpse SLS recoloured: 1, or 2 when the colour is emissive. The colour itself is stored in vanilla's

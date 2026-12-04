@@ -25,11 +25,12 @@ namespace StarLevelSystem.modules.CreatureSetup {
                     __instance.m_dontHideBossHud = true;
                 }
 
+                // A boss phase spawned by the previous phase's death takes over its level, modifiers and exclusion before
+                // anything rolls them.
+                BossPhases.InheritFromLastPhase(__instance);
+
                 // Asked first, so another mod's predicate decides before SLS changes anything about the creature.
                 Excluded excluded = zdo != null ? CreatureExclusion.Get(__instance, zdo) : Excluded.None;
-
-                // A boss phase spawned by the previous phase's death takes that phase's level before anything rolls one.
-                if ((excluded & Excluded.Level) == 0) { BossPhases.TakeCarriedLevel(__instance); }
 
                 // A creature sized before comes back at that size now rather than when the delayed setup below runs.
                 if ((excluded & Excluded.Stats) == 0) { SizeModifications.ApplyStoredSize(__instance, zdo); }

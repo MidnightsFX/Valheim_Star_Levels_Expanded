@@ -1,3 +1,9 @@
+**1.36.1**
+ ---
+ ```
+- Kall keeps the same stars and modifiers through all phases of his fight and can no longer recieve the splitting modifier
+```
+
 **1.36.0**
  ---
  ```

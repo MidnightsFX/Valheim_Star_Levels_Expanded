@@ -13,6 +13,8 @@ deploy:
 publish:
   strata-arcnxs:
     enabled: true
+    author_name: MidnightMods
+    communities: [valheim]
 
   github:
     enabled: true

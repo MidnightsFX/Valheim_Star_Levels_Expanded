@@ -11,6 +11,9 @@ deploy:
   enabled: true
 
 publish:
+  strata-arcnxs:
+    enabled: true
+
   github:
     enabled: true
 

@@ -1,7 +1,9 @@
 using HarmonyLib;
+using StarLevelSystem.Data;
 using StarLevelSystem.modules.Exclusion;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using ValheimCommunityPatch.API;
 using static StarLevelSystem.common.DataObjects;
@@ -10,6 +12,7 @@ namespace StarLevelSystem.modules
 {
     // The Deep North's final boss is fought as three creatures. FrozenKing's death effects spawn FrozenKing_p2, and
     // FrozenKing_p2's spawn FrozenKing_p3, so each phase is a fresh ZDO that would roll its own level and modifiers.
+    // Each phase instead takes over what the one before it had, so the players fight one Kall throughout.
     //
     // Phase 2 (the summoning phase) is immune to everything but nonPlayer damage, and the only nonPlayer damage in the
     // fight is the blast each Aspect makes when it dies: a fixed 1000, spawned without an owner, from a chain of Aspects
@@ -17,14 +20,18 @@ namespace StarLevelSystem.modules
     // blasts add up to, which left it immune for good, so here each Aspect's blast takes an equal share of its health.
     internal static class BossPhases
     {
-        // Each boss phase, and the phase its death effects spawn. The first phase's level is handed down the chain, so
-        // the boss comes back with the stars it started with.
+        // Each boss phase, and the phase its death effects spawn.
         private static readonly Dictionary<string, string> NextPhase = new Dictionary<string, string>() {
             { "FrozenKing", "FrozenKing_p2" },
             { "FrozenKing_p2", "FrozenKing_p3" },
         };
 
+        private static readonly HashSet<int> Phases = new HashSet<int>(NextPhase.Keys.Concat(NextPhase.Values).Select(name => name.GetStableHashCode()));
+
         private const string PhaseOnePrefab = "FrozenKing";
+
+        // Handed down as they are: the name another mod gave the boss, and the stats it changed through the API.
+        private static readonly string[] CarriedText = { SLS_NAME, SLS_BASE_STATS, SLS_PERLEVEL_STATS, SLS_DMGRECV_STATS, SLS_DMGBONUS_STATS };
 
         // Valheim Community Patch's copy of this fix, which SLS turns off so every machine runs the same one: SLS is on
         // every machine in the world, VCP need not be, and ownership of phase 2 and of each Aspect moves between players.
@@ -42,9 +49,10 @@ namespace StarLevelSystem.modules
         private static bool communityPatchFixOff;
 
         // Set only while a boss phase's OnDeath runs on its owner: vanilla instantiates the next phase inside it, and
-        // that instance's Character.Awake runs there and then, before Instantiate returns.
+        // that instance's Character.Awake runs there and then, before Instantiate returns. The dying phase's ZDO is only
+        // destroyed after its death effects.
         private static string pendingPhase;
-        private static int pendingLevel;
+        private static ZDO pendingFrom;
 
         internal static bool IsAspect(Character chara) {
             return Aspects.Contains(PrefabHash(chara));
@@ -54,41 +62,88 @@ namespace StarLevelSystem.modules
             return summoningPhase != 0 && PrefabHash(chara) == summoningPhase;
         }
 
+        internal static bool IsPhase(Character chara) {
+            return Phases.Contains(PrefabHash(chara));
+        }
+
         private static int PrefabHash(Character chara) {
             ZNetView nview = chara != null ? chara.m_nview : null;
             return nview != null && nview.IsValid() ? nview.GetZDO().GetPrefab() : 0;
         }
 
-        // Called from the Character.Awake postfix, ahead of SLS's setup. Writes the level the next phase inherits onto
-        // its ZDO, which DetermineLevel then reads as a level already rolled. The phase was just instantiated on this
-        // machine, so this machine owns it.
-        internal static void TakeCarriedLevel(Character chara) {
+        // Called from the Character.Awake postfix, ahead of SLS's setup and its exclusion check. Writes what the dying
+        // phase had onto the next one's ZDO, where setup reads it as already rolled. The phase was just instantiated on
+        // this machine, so this machine owns it.
+        internal static void InheritFromLastPhase(Character chara) {
             if (pendingPhase == null || chara == null || chara.m_nview == null || chara.m_nview.IsValid() == false || chara.m_nview.IsOwner() == false) { return; }
             if (Utils.GetPrefabName(chara.gameObject) != pendingPhase) { return; }
-            ZDO zdo = chara.m_nview.GetZDO();
-            zdo.Set(SLS_PHASE_LEVEL, pendingLevel);
-            if (zdo.GetInt(ZDOVars.s_level, 0) > 0) { return; }
-            zdo.Set(ZDOVars.s_level, pendingLevel);
-            chara.m_level = pendingLevel;
+            ZDO from = pendingFrom;
+            ZDO to = chara.m_nview.GetZDO();
+
+            // First, as it decides what else is SLS's to hand over.
+            int exclusion = from.GetInt(SLS_EXCLUDE, 0);
+            if (exclusion != 0) { to.Set(SLS_EXCLUDE, exclusion); }
+            Excluded excluded = CreatureExclusion.Get(chara, to);
+
+            foreach (string key in CarriedText) {
+                string value = from.GetString(key, "");
+                if (value.Length > 0) { to.Set(key, value); }
+            }
+            // The same fight going on, not a spawn for spawn rates to multiply or the Nemesis spawner to join.
+            to.Set(SLS_SPAWN_MULT, true);
+
+            if ((excluded & Excluded.Level) == 0) {
+                // The level the first phase died at, whatever a later phase's own level became.
+                int level = from.GetInt(SLS_PHASE_LEVEL, 0);
+                if (level <= 0) { level = from.GetInt(ZDOVars.s_level, 0); }
+                if (level > 0) {
+                    to.Set(SLS_PHASE_LEVEL, level);
+                    if (to.GetInt(ZDOVars.s_level, 0) <= 0) {
+                        to.Set(ZDOVars.s_level, level);
+                        chara.m_level = level;
+                    }
+                }
+            }
+
+            if ((excluded & Excluded.Modifiers) == 0) {
+                // A phase that rolled no modifiers stores a set too, so the next one does not roll its own either.
+                string mods = from.GetString(SLS_MODSV2, null);
+                byte[] legacyMods = mods == null ? from.GetByteArray(SLS_MODIFIERS) : null;
+                if (mods != null) { to.Set(SLS_MODSV2, mods); }
+                if (legacyMods != null) { to.Set(SLS_MODIFIERS, legacyMods); }
+                CreatureModifierOverrides.CopyStored(from, to);
+
+                // What the modifiers have built up. A Summoner's minions still alive keep counting against its cap. The
+                // shield is left behind: each phase starts with a full one, as it starts with full health.
+                float smallRoll = from.GetFloat(SLS_SMALL, -1f);
+                if (smallRoll >= 0f) { to.Set(SLS_SMALL, smallRoll); }
+                int souls = from.GetInt(SLS_SOULEATER, 0);
+                if (souls > 0) { to.Set(SLS_SOULEATER, souls); }
+                int evolveKills = from.GetInt(SLS_EVOLVE, 0);
+                if (evolveKills > 0) { to.Set(SLS_EVOLVE, evolveKills); }
+                string summoned = from.GetString(SLS_SUMMONED, "");
+                if (summoned.Length > 0) { to.Set(SLS_SUMMONED, summoned); }
+            }
+
+            Logger.LogDebug($"{pendingPhase} takes over level {to.GetInt(ZDOVars.s_level, 0)} and modifiers '{to.GetString(SLS_MODSV2, "")}' from the phase before it.");
         }
 
         [HarmonyPatch(typeof(Character), nameof(Character.OnDeath))]
-        public static class CarryLevelToNextPhase {
+        public static class HandOverToNextPhase {
             // Owner only, as vanilla creates the death effects on the owner alone.
             private static void Prefix(Character __instance) {
                 pendingPhase = null;
+                pendingFrom = null;
                 if (__instance == null || __instance.m_nview == null || __instance.m_nview.IsValid() == false || __instance.m_nview.IsOwner() == false) { return; }
                 if (NextPhase.TryGetValue(Utils.GetPrefabName(__instance.gameObject), out string next) == false) { return; }
-                if (CreatureExclusion.Has(__instance, Excluded.Level)) { return; }
-                int level = __instance.m_nview.GetZDO().GetInt(SLS_PHASE_LEVEL, 0);
-                if (level <= 0) { level = __instance.GetLevel(); }
                 pendingPhase = next;
-                pendingLevel = level;
+                pendingFrom = __instance.m_nview.GetZDO();
             }
 
-            // A finalizer, so a throw inside OnDeath cannot leave the next creature of that name to inherit the level.
+            // A finalizer, so a throw inside OnDeath cannot leave the next creature of that name to inherit from this one.
             private static void Finalizer() {
                 pendingPhase = null;
+                pendingFrom = null;
             }
         }
 

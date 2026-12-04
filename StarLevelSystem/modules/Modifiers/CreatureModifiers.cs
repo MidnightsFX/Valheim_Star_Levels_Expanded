@@ -282,9 +282,9 @@ namespace StarLevelSystem.modules.Modifiers {
                 creatureModifiers.Add(NoMods, ModifierType.Minor);
                 return creatureModifiers;
             }
-            // Neither splits: a split Aspect adds a death explosion and a second copy of the rest of the chain, and each
-            // copy of a split summoning phase would bring back its own final phase.
-            if (BossPhases.IsAspect(character) || BossPhases.IsSummoningPhase(character)) {
+            // None of these split: a split Aspect adds a death explosion and a second copy of the rest of the chain, and
+            // every copy of a split Kall phase would bring back its own copy of each phase after it.
+            if (BossPhases.IsAspect(character) || BossPhases.IsPhase(character)) {
                 notAllowedModifiers = notAllowedModifiers != null ? new List<string>(notAllowedModifiers) : new List<string>();
                 notAllowedModifiers.Add(CreatureModifiersData.ModifierNames.Splitter.ToString());
             }

@@ -444,10 +444,13 @@ killed. SLS changes that part of the fight:
   leave them alone.
 - If no spirit is left near the second phase for a minute, as when one falls through the ground or another mod removes it,
   the second phase ends on its own.
-- The second phase (`FrozenKing_p2`) has the first phase's stars and rolls its own modifiers, apart from Splitter.
+- Only the first phase rolls stars and modifiers. When a phase dies, the next one (`FrozenKing_p2`, then `FrozenKing_p3`)
+  takes over its stars, its modifiers with their own values and what they have built up (a Soul Eater's souls, an
+  Evolving boss's kills, a Summoner's living minions), and anything another mod set on it. Each phase still starts with
+  full health and a full shield.
+- None of the phases ever rolls Splitter or splits, since every copy of a split phase would bring back its own later phases.
 - The spirits still roll stars and modifiers, but spawn rates and disabled spawns never clone or remove them, they never
   roll Splitter, and one that kills a player is never turned into a Nemesis.
-- The last phase comes back with the stars the first phase had.
 
 Valheim Community Patch has the same fix for the second phase. When both are installed SLS turns VCP's copy off, so every
 player runs SLS's, and VCP logs a warning saying so.

@@ -85,7 +85,7 @@ Well have I got the configs for you.
 - [Distance, zone and region scaling](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#distance-zone-and-region-scaling) - raise level chances further from the center, or where the most creatures are killed. All off until you turn them on.
 - [Boss-conditional chances](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#boss-conditional-levelup-chances) - older biomes get harder as world bosses are defeated.
 - [Custom biomes and larger worlds](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#custom-biomes-and-larger-worlds) - biomes added by other mods work in every config file, and worlds resized by Expand World Size scale to their real size.
-- [The Deep North's final boss](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#the-deep-norths-final-boss) - the second phase has the boss's stars, and each boss spirit it calls up takes an equal share of its health, so the last one always ends it.
+- [The Deep North's final boss](https://github.com/MidnightsFX/Valheim_Star_Levels_Expanded/blob/master/docs/levels.md#the-deep-norths-final-boss) - every phase has the first phase's stars and modifiers, and each boss spirit the second phase calls up takes an equal share of its health, so the last one always ends it.
 
 ### Nemesis System
 The Nemesis system is a configurable dungeon master that modifies the world around you, making things harder, easier or more interesting.

@@ -154,10 +154,6 @@ namespace StarLevelSystem.modules.UI {
 
         internal static GameObject BossHudRoot;
 
-        internal static void SetDefaultStar() {
-            defaultStar = PrefabManager.Cache.GetPrefab<Sprite>("craft_icon");
-        }
-
         internal static void RemoveExtendedHudFromCache(ZDOID id) {
             // TryGetValue + Remove is two hash lookups where ContainsKey + indexer + Remove was
             // three; net48 has no Remove(key, out value) overload, so two is the floor here.
@@ -232,6 +228,9 @@ namespace StarLevelSystem.modules.UI {
         }
 
         internal static void StarLevelHudDisplay(GameObject star, Transform baseHud, Transform bossHud) {
+            // Taken from the hud rather than looked up by name ("craft_icon"): Jotunn's name cache keeps the last sprite of
+            // a name it finds, and another mod's same-named copy drew every star as a plain yellow square.
+            defaultStar = star.transform.Find("star (1)").GetComponent<Image>().sprite;
             SetupStar(star, 2, baseHud);
             SetupStar(star, 3, baseHud);
             SetupStar(star, 4, baseHud);

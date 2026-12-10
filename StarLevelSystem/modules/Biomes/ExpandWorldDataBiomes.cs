@@ -1,5 +1,7 @@
 using HarmonyLib;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 
 namespace StarLevelSystem.modules {
@@ -13,8 +15,13 @@ namespace StarLevelSystem.modules {
         // The first is 1.79's; it moved there from the second on 2026-10-19.
         private static readonly string[] ManagerTypeNames = { "ExpandWorldData.Biome.BiomeManager", "ExpandWorldData.BiomeManager" };
 
-        // NamesFromFile is the mod's Start, SetNames a client's join, and Set every load of biome data after that.
-        private static readonly string[] TableChangeMethods = { "NamesFromFile", "SetNames", "Set" };
+        // NamesFromFile is the mod's Start, SetNames a client's join, and Set every load of biome data after that. Set took
+        // the YAML text up to EWD's 2026-08-30 release and the data files from its 2026-10-11 one, so both are tried.
+        private static readonly (string name, Type[][] signatures)[] TableChangeMethods = {
+            ("NamesFromFile", new[] { Type.EmptyTypes }),
+            ("SetNames", new[] { new[] { typeof(Dictionary<Heightmap.Biome, string>) } }),
+            ("Set", new[] { new[] { typeof(Dictionary<string, string>) }, new[] { typeof(string) } }),
+        };
 
         private static Type manager;
         private static Func<Heightmap.Biome, Heightmap.Biome> getTerrain;
@@ -47,14 +54,20 @@ namespace StarLevelSystem.modules {
 
         internal static void ApplyPatches(Harmony harmony) {
             if (manager == null) { return; }
-            HarmonyMethod postfix = new HarmonyMethod(AccessTools.Method(typeof(ExpandWorldDataBiomes), nameof(AfterTableChange)));
-            foreach (string methodName in TableChangeMethods) {
-                MethodInfo target = AccessTools.Method(manager, methodName);
+            HarmonyMethod postfix = new HarmonyMethod(AccessTools.Method(typeof(ExpandWorldDataBiomes), nameof(AfterTableChange), Type.EmptyTypes));
+            foreach ((string methodName, Type[][] signatures) in TableChangeMethods) {
+                MethodInfo target = signatures
+                    .Select(parameters => manager.GetMethod(methodName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, null, parameters, null))
+                    .FirstOrDefault(method => method != null);
                 if (target == null) {
                     Logger.LogWarning($"Expand World Data's BiomeManager.{methodName} was not found; a change it makes is only noticed at world start.");
                     continue;
                 }
-                harmony.Patch(target, postfix: postfix);
+                try {
+                    harmony.Patch(target, postfix: postfix);
+                } catch (Exception e) {
+                    Logger.LogError($"Could not patch Expand World Data's BiomeManager.{methodName}, so a change it makes is only noticed at world start: {e.GetBaseException().Message}");
+                }
             }
         }
 

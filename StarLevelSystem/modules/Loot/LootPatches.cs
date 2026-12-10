@@ -6,6 +6,7 @@ using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
 using System.Threading.Tasks;
@@ -19,6 +20,13 @@ namespace StarLevelSystem.modules.Loot {
         // (Excluded.Loot). Every death makes its list here, a ragdoll's in SaveLootList, so the delegates the transpiler
         // below calls read it. DropItems stays SLS's: it drops the same list, only stacked and spread over frames.
         internal static bool VanillaLoot;
+
+        // The parameter list is spelled out because GrillspettAzuAutoStoreCompat hooks AccessTools.Method for every mod:
+        // given none for an overloaded name, it returns the overload with the most parameters, GetDropList(int), which
+        // no vanilla drop loop calls.
+        private static readonly MethodInfo GetDropList = AccessTools.Method(typeof(DropTable), nameof(DropTable.GetDropList), Type.EmptyTypes);
+
+        private const string VanillaDrops = "its drops stay vanilla";
 
         [HarmonyPatch(typeof(CharacterDrop), nameof(CharacterDrop.GenerateDropList))]
         [HarmonyPriority(Priority.First)]
@@ -74,53 +82,69 @@ namespace StarLevelSystem.modules.Loot {
             [HarmonyPatch(nameof(CharacterDrop.GenerateDropList))]
             static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions /*, ILGenerator generator*/) {
                 var codeMatcher = new CodeMatcher(instructions);
+                const string method = "CharacterDrop.GenerateDropList";
+                const string effect = "creature drops scale with level the vanilla way";
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(CharacterDrop), nameof(CharacterDrop.m_character))),
                     new CodeMatch(OpCodes.Call)
-                ).ThrowIfNotMatch("Unable to patch Character drop generator, level scaling.")
-                .Advance(2).RemoveInstructions(15).InsertAndAdvance(
-                    Transpilers.EmitDelegate(DetermineLootScale)
-                )
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "level read", effect); }
+                // The 15 instructions from here are replaced by DetermineLootScale.
+                int levelScale = codeMatcher.Pos + 2;
                 // Chance branch: `chance *= (float)num` -> `chance *= ChanceScaleOverride(num)`.
                 // Anchor on the first m_levelMultiplier load, then the unique `ldloc.1; conv.r4; mul`
                 // (num -> float -> multiply); Set replaces the conv.r4 in place, preserving labels.
-                .MatchStartForward(
+                codeMatcher.Advance(17).MatchStartForward(
                     new CodeMatch(OpCodes.Ldloc_3),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(CharacterDrop.Drop), nameof(CharacterDrop.Drop.m_levelMultiplier)))
-                ).ThrowIfNotMatch("Unable to patch Character drop generator, chance branch anchor.")
-                .MatchStartForward(
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "chance branch", effect); }
+                codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldloc_1),
                     new CodeMatch(OpCodes.Conv_R4),
                     new CodeMatch(OpCodes.Mul)
-                ).ThrowIfNotMatch("Unable to patch Character drop generator, chance multiplier.")
-                .Advance(1)
-                .Set(OpCodes.Call, AccessTools.Method(typeof(CalculateLootPerLevelStyle), nameof(ChanceScaleOverride)))
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "chance multiplier", effect); }
+                int chanceScale = codeMatcher.Pos + 1;
                 // Amount branch: the search resumes past the chance branch's m_levelMultiplier pair.
-                .MatchStartForward(
+                codeMatcher.Advance(1).MatchStartForward(
                     new CodeMatch(OpCodes.Ldloc_3),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(CharacterDrop.Drop), nameof(CharacterDrop.Drop.m_levelMultiplier)))
-                ).ThrowIfNotMatch("Unable to patch Character drop generator, amount branch anchor.")
-                .Advance(2).InsertAndAdvance(
-                    Transpilers.EmitDelegate(OverrideLootScalingEnabler)
-                )
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "amount branch", effect); }
+                int amountGate = codeMatcher.Pos + 2;
                 // Amount branch, second gate: `&& !drop.m_levelMultiplierNotAmount`, read once in GenerateDropList.
-                .MatchStartForward(
+                codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(CharacterDrop.Drop), nameof(CharacterDrop.Drop.m_levelMultiplierNotAmount)))
-                ).ThrowIfNotMatch("Unable to patch Character drop generator, amount-only gate.")
-                .Advance(1).InsertAndAdvance(
-                    Transpilers.EmitDelegate(OverrideLevelMultiplierNotAmount)
-                ).MatchStartForward(
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "amount-only gate", effect); }
+                int amountOnlyGate = codeMatcher.Pos + 1;
+                codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldc_I4_S),
                     new CodeMatch(OpCodes.Ble)
-                ).ThrowIfNotMatch("Unable to patch Character drop limit.");
-                // `if (amount > 100) { amount = 100; }` becomes `if (amount > 100) { amount = DropLimit(amount, 100); }`.
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "drop limit", effect); }
+                int dropLimit = codeMatcher.Pos;
                 object amount = codeMatcher.Instruction.operand;
-                codeMatcher.Advance(3);
+
+                // `if (amount > 100) { amount = 100; }` becomes `if (amount > 100) { amount = DropLimit(amount, 100); }`.
+                codeMatcher.MoveTo(dropLimit + 3);
                 codeMatcher.InsertAndAdvance(new CodeInstruction(OpCodes.Ldloc_S, amount).MoveLabelsFrom(codeMatcher.Instruction))
                     .Advance(1)
                     .InsertAndAdvance(Transpilers.EmitDelegate(DropLimit));
+                codeMatcher.MoveTo(amountOnlyGate).InsertAndAdvance(
+                    Transpilers.EmitDelegate(OverrideLevelMultiplierNotAmount)
+                );
+                codeMatcher.MoveTo(amountGate).InsertAndAdvance(
+                    Transpilers.EmitDelegate(OverrideLootScalingEnabler)
+                );
+                codeMatcher.MoveTo(chanceScale)
+                    .Set(OpCodes.Call, AccessTools.Method(typeof(CalculateLootPerLevelStyle), nameof(ChanceScaleOverride), new Type[] { typeof(int) }));
+                codeMatcher.MoveTo(levelScale).RemoveInstructions(15).InsertAndAdvance(
+                    Transpilers.EmitDelegate(DetermineLootScale)
+                );
 
                 return codeMatcher.Instructions();
             }
@@ -232,13 +256,14 @@ namespace StarLevelSystem.modules.Loot {
                 // The vanilla drop loop is bracketed and removed as a span rather than as two fixed
                 // instruction counts (6 then 30). 1.0.7 rewrote that loop - Instantiate is now folded into
                 // the OnCreateNew argument list and carries a new `cheated` flag - so the old counts cut in
-                // the wrong places, and the single ThrowIfNotMatch sat after both removals where it could
-                // no longer catch it. Both ends are anchored on named members now, and each is guarded
-                // before anything is mutated.
+                // the wrong places, and the single check sat after both removals where it could no longer
+                // catch it. Both ends are anchored on named members now, and both are found before anything
+                // is mutated.
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(MineRock), nameof(MineRock.m_dropItems))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(DropTable), nameof(DropTable.GetDropList)))
-                ).ThrowIfNotMatch("Unable to patch Minerock performance increase: drop loop not found.");
+                    new CodeMatch(OpCodes.Callvirt, GetDropList)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("MineRock.RPC_Hit", "drop loop", VanillaDrops); }
                 int start = codeMatcher.Pos;
 
                 // `if (this.m_removeWhenDestroyed && this.AllDestroyed())` is the first statement after the
@@ -246,7 +271,8 @@ namespace StarLevelSystem.modules.Loot {
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(MineRock), nameof(MineRock.m_removeWhenDestroyed)))
-                ).ThrowIfNotMatch("Unable to patch Minerock performance increase: end of drop loop not found.");
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("MineRock.RPC_Hit", "end of drop loop", VanillaDrops); }
                 int end = codeMatcher.Pos;
 
                 // The ldarg.0 ahead of `start` is left in place: it supplies `this` to the delegate below.
@@ -283,18 +309,18 @@ namespace StarLevelSystem.modules.Loot {
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(MineRock5), nameof(MineRock5.m_dropItems))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(DropTable), nameof(DropTable.GetDropList)))
-                    )
-                .ThrowIfNotMatch("Unable to patch MineRock5 to handle large drops: drop loop not found.")
-                .Advance(1);
-                int start = codeMatcher.Pos;
+                    new CodeMatch(OpCodes.Callvirt, GetDropList)
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("MineRock5.DamageArea", "drop loop", VanillaDrops); }
+                int start = codeMatcher.Advance(1).Pos;
 
                 // `if (this.AllDestroyed())` is the first statement after the loop, and DamageArea calls it
                 // exactly once. Matched by operand so it holds whether the call is emitted as call or callvirt.
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
-                    new CodeMatch(i => i.Calls(AccessTools.Method(typeof(MineRock5), nameof(MineRock5.AllDestroyed))))
-                    ).ThrowIfNotMatch("Unable to patch MineRock5 to handle large drops: end of drop loop not found.");
+                    new CodeMatch(i => i.Calls(AccessTools.Method(typeof(MineRock5), nameof(MineRock5.AllDestroyed), Type.EmptyTypes)))
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("MineRock5.DamageArea", "end of drop loop", VanillaDrops); }
                 int end = codeMatcher.Pos;
 
                 // The ldarg.0 ahead of `start` is left in place: it supplies `this` to the delegate below.
@@ -346,9 +372,10 @@ namespace StarLevelSystem.modules.Loot {
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(DropOnDestroyed), nameof(DropOnDestroyed.m_dropWhenDestroyed))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(DropTable), nameof(DropTable.GetDropList)))
-                    )
-                    .ThrowIfNotMatch("Unable to patch DropOnDestroy to handle large drops.")
+                    new CodeMatch(OpCodes.Callvirt, GetDropList)
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("DropOnDestroyed.OnDestroyed", "drop list", VanillaDrops); }
+                codeMatcher
                     .Advance(1)
                     .InsertAndAdvance(
                         Transpilers.EmitDelegate(DropItemsOnDestroy),
@@ -389,11 +416,10 @@ namespace StarLevelSystem.modules.Loot {
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(TreeBase), nameof(TreeBase.m_dropWhenDestroyed))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(DropTable), nameof(DropTable.GetDropList)))
-                    )
-                    .ThrowIfNotMatch("Unable to patch Treebase to handle large drops: drop loop not found.")
-                    .Advance(1);
-                int start = codeMatcher.Pos;
+                    new CodeMatch(OpCodes.Callvirt, GetDropList)
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("TreeBase.RPC_Damage", "drop loop", VanillaDrops); }
+                int start = codeMatcher.Advance(1).Pos;
 
                 // `this.gameObject.SetActive(false)` is the first statement after the loop and the only
                 // SetActive call in RPC_Damage.
@@ -401,8 +427,9 @@ namespace StarLevelSystem.modules.Loot {
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(i => i.Calls(AccessTools.PropertyGetter(typeof(Component), nameof(Component.gameObject)))),
                     new CodeMatch(OpCodes.Ldc_I4_0),
-                    new CodeMatch(i => i.Calls(AccessTools.Method(typeof(GameObject), nameof(GameObject.SetActive))))
-                    ).ThrowIfNotMatch("Unable to patch Treebase to handle large drops: end of drop loop not found.");
+                    new CodeMatch(i => i.Calls(AccessTools.Method(typeof(GameObject), nameof(GameObject.SetActive), new Type[] { typeof(bool) })))
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("TreeBase.RPC_Damage", "end of drop loop", VanillaDrops); }
                 int end = codeMatcher.Pos;
 
                 // The ldarg.0 ahead of `start` is left in place: it supplies `this` to the delegate below.
@@ -438,18 +465,25 @@ namespace StarLevelSystem.modules.Loot {
                 // transpiler on top of its own, so the anchors below must hold with its call in the span.
 
                 // End of the section: the `if (!m_extraDrops.IsEmpty())` block begins right after the drop loop.
+                const string method = "Pickable.RPC_Pick";
+                const string effect = "pickables ignore SLS loot tables";
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(Pickable), nameof(Pickable.m_extraDrops)))
-                ).ThrowIfNotMatch("Unable to patch Pickable drop: extra-drops section not found.")
-                .CreateLabel(out Label extraDrops);
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "extra drops", effect); }
+                int extraDropsPos = codeMatcher.Pos;
 
                 // Start of the vanilla main-item drop calculation: `this.m_dontScale ? ...`
                 codeMatcher.Start().MatchStartForward(
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(Pickable), nameof(Pickable.m_dontScale)))
-                ).ThrowIfNotMatch("Unable to patch Pickable drop: drop calculation start not found.");
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "drop calculation", effect); }
+                int dropStart = codeMatcher.Pos;
 
+                codeMatcher.MoveTo(extraDropsPos).CreateLabel(out Label extraDrops);
+                codeMatcher.MoveTo(dropStart);
                 // Any jump into the calculation is moved onto the check, so nothing reaches the drop without it.
                 codeMatcher.InsertAndAdvance(
                     new CodeInstruction(OpCodes.Ldarg_0).MoveLabelsFrom(codeMatcher.Instruction), // The pickable

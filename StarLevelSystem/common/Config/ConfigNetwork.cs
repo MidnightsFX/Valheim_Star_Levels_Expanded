@@ -69,8 +69,8 @@ namespace StarLevelSystem.common {
             // also calls Harmony.CreateAndPatchAll(assembly) does not apply it a second time.
             try {
                 harmony = new Harmony(StarLevelSystem.PluginGUID + ".config");
-                harmony.Patch(AccessTools.Method(typeof(ZNet), nameof(ZNet.Shutdown)),
-                    prefix: new HarmonyMethod(typeof(ConfigNetwork), nameof(ResetOnWorldUnload)));
+                harmony.Patch(AccessTools.Method(typeof(ZNet), nameof(ZNet.Shutdown), new[] { typeof(bool) }),
+                    prefix: new HarmonyMethod(typeof(ConfigNetwork), nameof(ResetOnWorldUnload), Type.EmptyTypes));
             } catch (Exception e) {
                 Logger.LogWarning($"Could not patch ZNet.Shutdown for config sync teardown: {e.Message}");
             }
@@ -120,13 +120,13 @@ namespace StarLevelSystem.common {
         private static void PatchNewConnection() {
             if (connectionPatchApplied) { return; }
             try {
-                MethodInfo target = AccessTools.Method(typeof(ZNet), "OnNewConnection");
+                MethodInfo target = AccessTools.Method(typeof(ZNet), "OnNewConnection", new[] { typeof(ZNetPeer) });
                 if (target == null) {
                     Logger.LogError("ZNet.OnNewConnection not found; admins cannot edit server configs remotely.");
                     return;
                 }
                 harmony.Patch(target, postfix: new HarmonyMethod(
-                    AccessTools.Method(typeof(ConfigNetwork), nameof(RegisterConnectionRpcs))));
+                    AccessTools.Method(typeof(ConfigNetwork), nameof(RegisterConnectionRpcs), new[] { typeof(ZNet), typeof(ZNetPeer) })));
                 connectionPatchApplied = true;
             } catch (Exception e) {
                 Logger.LogError($"Could not patch ZNet.OnNewConnection for admin config edits: {e.Message}");

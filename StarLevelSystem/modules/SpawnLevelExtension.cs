@@ -26,60 +26,64 @@ namespace StarLevelSystem.modules
 
             [HarmonyTranspiler]
             internal static IEnumerable<CodeInstruction> SpawnCommandDelegateTranspiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
+                const string method = "The spawn command";
+                const string effect = "it keeps vanilla's level limit";
                 Type[] parameters = new Type[] { typeof(int), typeof(int) };
-                return new CodeMatcher(instructions, generator)
+                MethodInfo mathfMin = AccessTools.Method(typeof(Mathf), nameof(Mathf.Min), parameters);
+                var codeMatcher = new CodeMatcher(instructions, generator)
                     .Start()
                     .MatchStartForward(
                         // Both parameter types are pinned: AccessTools matches argumentTypes exactly and
                         // returns null rather than throwing when it misses, and a CodeMatch built on a null
                         // operand matches *any* Call - so a stale array silently anchors on the wrong
-                        // instruction instead of tripping ThrowIfInvalid. 1.0.7 added `bool cheated`.
-                        new CodeMatch(OpCodes.Call, AccessTools.Method(typeof(ItemDrop), nameof(ItemDrop.OnCreateNew), new Type[] { typeof(GameObject), typeof(bool) })))
-                    .ThrowIfInvalid($"Could not patch Terminal.SpawnCommandDelegate()! (OnCreateNew anchor)")
-                    // The level compare is searched for rather than assumed to sit a fixed distance from
-                    // the anchor: 1.0.7 inserted a `component2.m_itemData.m_durability = ...` block between
-                    // OnCreateNew and `if (level > 1)`, which broke the old contiguous four-instruction
-                    // match. Only the display-class field load is Ldarg_1-based in between, so the first
-                    // hit after the anchor is still the level test.
-                    .MatchStartForward(
-                        new CodeMatch(OpCodes.Ldarg_1),
-                        new CodeMatch(OpCodes.Ldfld),
-                        new CodeMatch(OpCodes.Ldc_I4_1))
-                    .ThrowIfInvalid($"Could not patch Terminal.SpawnCommandDelegate()! (level-compare)")
-                    .Advance(2).RemoveInstruction().InsertAndAdvance(
-                        new CodeInstruction(OpCodes.Ldc_I4_0)
-                    )
-                    .MatchStartForward(
-                        new CodeMatch(OpCodes.Call, AccessTools.Method(typeof(Mathf), nameof(Mathf.Min), parameters)))
-                    .ThrowIfInvalid($"Could not patch Terminal.SpawnCommandDelegate()! (mathf-min-4)")
-                    .SetInstructionAndAdvance(
-                        new CodeInstruction(
-                            OpCodes.Call, AccessTools.Method(typeof(SpawnCommandDelegate), nameof(MathfMinDelegate))))
-                    .MatchStartForward(
-                        new CodeMatch(
-                            OpCodes.Call, AccessTools.Method(typeof(Mathf), nameof(Mathf.Min), parameters)))
-                    .ThrowIfInvalid($"Could not patch Terminal.SpawnCommandDelegate()! (mathf-min-9)")
-                    .SetInstructionAndAdvance(
-                        new CodeInstruction(
-                            OpCodes.Call, AccessTools.Method(typeof(SpawnCommandDelegate), nameof(MathfMinDelegate))))
-                    .MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel))
-                    ))
+                        // instruction instead of missing. 1.0.7 added `bool cheated`.
+                        new CodeMatch(OpCodes.Call, AccessTools.Method(typeof(ItemDrop), nameof(ItemDrop.OnCreateNew), new Type[] { typeof(GameObject), typeof(bool) })));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "OnCreateNew call", effect); }
+                // The level compare is searched for rather than assumed to sit a fixed distance from
+                // the anchor: 1.0.7 inserted a `component2.m_itemData.m_durability = ...` block between
+                // OnCreateNew and `if (level > 1)`, which broke the old contiguous four-instruction
+                // match. Only the display-class field load is Ldarg_1-based in between, so the first
+                // hit after the anchor is still the level test.
+                codeMatcher.MatchStartForward(
+                    new CodeMatch(OpCodes.Ldarg_1),
+                    new CodeMatch(OpCodes.Ldfld),
+                    new CodeMatch(OpCodes.Ldc_I4_1));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "level test", effect); }
+                int levelTest = codeMatcher.Pos + 2;
+                codeMatcher.MatchStartForward(new CodeMatch(OpCodes.Call, mathfMin));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "first Mathf.Min call", effect); }
+                int firstMin = codeMatcher.Pos;
+                codeMatcher.Advance(1).MatchStartForward(new CodeMatch(OpCodes.Call, mathfMin));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "second Mathf.Min call", effect); }
+                int secondMin = codeMatcher.Pos;
+                codeMatcher.MatchStartForward(
+                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel), new Type[] { typeof(int) })));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "SetLevel call", effect); }
+                int setLevel = codeMatcher.Pos;
+                codeMatcher.MatchStartForward(
+                    new CodeMatch(OpCodes.Ldarg_1),
+                    new CodeMatch(OpCodes.Ldc_I4_4),
+                    new CodeMatch(OpCodes.Stfld));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "level cap", effect); }
+                int levelCap = codeMatcher.Pos;
+
+                MethodInfo minDelegate = AccessTools.Method(typeof(SpawnCommandDelegate), nameof(MathfMinDelegate), parameters);
+                codeMatcher.MoveTo(levelCap)
+                    .SetInstructionAndAdvance(new CodeInstruction(OpCodes.Nop))
+                    .SetInstructionAndAdvance(new CodeInstruction(OpCodes.Nop))
+                    .SetInstructionAndAdvance(new CodeInstruction(OpCodes.Nop));
+                codeMatcher.MoveTo(setLevel)
                     .RemoveInstructions(1)
                     .InsertAndAdvance(
                         new CodeInstruction(
-                            OpCodes.Call, AccessTools.Method(typeof(SpawnCommandDelegate), nameof(SetCreatureSpawnLevel)))
-                    )
-                    .ThrowIfInvalid($"Could not patch terminal.SpawnCommandDelegate()! (SetCreatureSpawnLevel)")
-                    .MatchStartForward(
-                        new CodeMatch(OpCodes.Ldarg_1),
-                        new CodeMatch(OpCodes.Ldc_I4_4),
-                        new CodeMatch(OpCodes.Stfld))
-                    .ThrowIfInvalid($"Could not patch Terminal.SpawnCommandDelegate()! (set-level-4)")
-                    .SetInstructionAndAdvance(new CodeInstruction(OpCodes.Nop))
-                    .SetInstructionAndAdvance(new CodeInstruction(OpCodes.Nop))
-                    .SetInstructionAndAdvance(new CodeInstruction(OpCodes.Nop))
-                    .InstructionEnumeration();
+                            OpCodes.Call, AccessTools.Method(typeof(SpawnCommandDelegate), nameof(SetCreatureSpawnLevel), new Type[] { typeof(Character), typeof(int) }))
+                    );
+                codeMatcher.MoveTo(secondMin).SetInstructionAndAdvance(new CodeInstruction(OpCodes.Call, minDelegate));
+                codeMatcher.MoveTo(firstMin).SetInstructionAndAdvance(new CodeInstruction(OpCodes.Call, minDelegate));
+                codeMatcher.MoveTo(levelTest).RemoveInstruction().InsertAndAdvance(
+                    new CodeInstruction(OpCodes.Ldc_I4_0)
+                );
+                return codeMatcher.InstructionEnumeration();
             }
 
             static int MathfMinDelegate(int level, int value) {

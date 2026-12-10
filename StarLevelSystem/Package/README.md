@@ -258,12 +258,6 @@ Planned Features
 - New modifiers!
 - Generic and biome specific loot multipliers
 
-<!--
-AI_Assisted_Creation: This assembly was partially or fully created with the assistance of generative AI (Claude Code, using Anthropic's Claude models).
-AI_Model_Vendor: Anthropic
-AI_Generated_Assets: Some of the modifier icons were generated with OpenAI's image generator.
--->
-
 ---
 
 If you enjoy my mods donations are appreciated. My mods will never be paid and donations are not required.

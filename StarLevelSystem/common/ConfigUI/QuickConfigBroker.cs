@@ -86,10 +86,10 @@ namespace StarLevelSystem.common {
             try {
                 if (harmony == null) {
                     harmony = new Harmony(BrokerObjectName + ".broker");
-                    harmony.Patch(AccessTools.Method(typeof(Menu), nameof(Menu.Start)),
-                        postfix: new HarmonyMethod(typeof(QuickConfigBroker), nameof(OnMenuStart)));
-                    harmony.Patch(AccessTools.Method(typeof(Menu), nameof(Menu.Update)),
-                        prefix: new HarmonyMethod(typeof(QuickConfigBroker), nameof(OnMenuUpdate)));
+                    harmony.Patch(AccessTools.Method(typeof(Menu), nameof(Menu.Start), Type.EmptyTypes),
+                        postfix: new HarmonyMethod(typeof(QuickConfigBroker), nameof(OnMenuStart), new[] { typeof(Menu) }));
+                    harmony.Patch(AccessTools.Method(typeof(Menu), nameof(Menu.Update), Type.EmptyTypes),
+                        prefix: new HarmonyMethod(typeof(QuickConfigBroker), nameof(OnMenuUpdate), Type.EmptyTypes));
                 }
             } catch (Exception e) {
                 Logger.LogWarning($"QuickConfig launcher could not patch Menu: {e.Message}");

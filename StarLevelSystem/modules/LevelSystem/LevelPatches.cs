@@ -6,12 +6,14 @@ using StarLevelSystem.modules.Exclusion;
 using StarLevelSystem.modules.Loot;
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Reflection.Emit;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
 
 namespace StarLevelSystem.modules.LevelSystem {
     internal static class LevelPatches {
+        private static readonly MethodInfo CharacterSetLevel = AccessTools.Method(typeof(Character), nameof(Character.SetLevel), new Type[] { typeof(int) });
 
         [HarmonyPatch(typeof(TreeBase), nameof(TreeBase.Awake))]
         public static class RandomTreeLevelExtension {
@@ -148,11 +150,13 @@ namespace StarLevelSystem.modules.LevelSystem {
                 var codeMatcher = new CodeMatcher(instructions);
                 codeMatcher.MatchForward(false,
                     //new CodeMatch(OpCodes.Ldloc_1),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.GetLevel))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel)))
-                    ).RemoveInstructions(2).InsertAndAdvance(
+                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.GetLevel), Type.EmptyTypes)),
+                    new CodeMatch(OpCodes.Callvirt, CharacterSetLevel)
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("Growup.GrowUpdate", "level copy", "grown-up creatures do not inherit the young one's modifiers"); }
+                codeMatcher.RemoveInstructions(2).InsertAndAdvance(
                     Transpilers.EmitDelegate(SetupGrownUp)
-                    ).ThrowIfNotMatch("Unable to patch child grow up level set.");
+                    );
 
                 return codeMatcher.Instructions();
             }
@@ -215,34 +219,41 @@ namespace StarLevelSystem.modules.LevelSystem {
                 // Vanilla's `child.SetTamed(m_tameable.IsTamed()); child.SetLevel(Mathf.Max(...));` becomes
                 // SetupChildCharacter(child, this). Everything from the child's load through the SetLevel call goes, so
                 // nothing vanilla pushed for those calls is left on the stack for one that survives.
+                const string method = "Procreation.Procreate";
+                const string effect = "offspring and eggs get vanilla levels";
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(Procreation), nameof(Procreation.m_tameable))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Tameable), nameof(Tameable.IsTamed))),
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetTamed)))
-                ).ThrowIfNotMatch("Unable to patch child tame and level set.");
+                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Tameable), nameof(Tameable.IsTamed), Type.EmptyTypes)),
+                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetTamed), new Type[] { typeof(bool) }))
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "child's SetTamed call", effect); }
                 int start = codeMatcher.Pos;
-                CodeInstruction loadChild = new CodeInstruction(codeMatcher.Opcode, codeMatcher.Operand).WithLabels(codeMatcher.Instruction.ExtractLabels());
-                codeMatcher.SearchForward(instruction => instruction.Calls(AccessTools.Method(typeof(Character), nameof(Character.SetLevel))))
-                    .ThrowIfInvalid("Unable to find the child's level set.");
-                int count = codeMatcher.Pos - start + 1;
-                codeMatcher.Advance(start - codeMatcher.Pos).RemoveInstructions(count).InsertAndAdvance(
-                    loadChild,
-                    new CodeInstruction(OpCodes.Ldarg_0),
-                    Transpilers.EmitDelegate(SetupChildCharacter)
-                ).MatchStartForward(
+                codeMatcher.SearchForward(instruction => instruction.Calls(CharacterSetLevel));
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "child's SetLevel call", effect); }
+                int end = codeMatcher.Pos;
+                codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(Procreation), nameof(Procreation.m_minOffspringLevel))),
                     new CodeMatch(OpCodes.Ldarg_0),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(Procreation), nameof(Procreation.m_character)))
-                ).Advance(2)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "egg's quality", effect); }
+
+                codeMatcher.Advance(2)
                 .InsertAndAdvance(
                     Transpilers.EmitDelegate(SetupEggItem)
                 )
-                .RemoveInstructions(13)
-                .ThrowIfNotMatch("Unable to patch child spawn level set.");
+                .RemoveInstructions(13);
+                codeMatcher.MoveTo(start);
+                CodeInstruction loadChild = new CodeInstruction(codeMatcher.Opcode, codeMatcher.Operand).WithLabels(codeMatcher.Instruction.ExtractLabels());
+                codeMatcher.RemoveInstructions(end - start + 1).InsertAndAdvance(
+                    loadChild,
+                    new CodeInstruction(OpCodes.Ldarg_0),
+                    Transpilers.EmitDelegate(SetupChildCharacter)
+                );
 
                 return codeMatcher.Instructions();
             }
@@ -257,12 +268,13 @@ namespace StarLevelSystem.modules.LevelSystem {
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(EggGrow), nameof(EggGrow.m_item))),
                     new CodeMatch(OpCodes.Ldfld),
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(ItemDrop.ItemData), nameof(ItemDrop.m_itemData.m_quality)))
-                ).Advance(2)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("EggGrow.GrowUpdate", "hatchling's level", "hatchlings take the egg's quality as their level"); }
+                codeMatcher.Advance(2)
                 .InsertAndAdvance(
                     Transpilers.EmitDelegate(ControlEggSpawnLevelInheritance)
                 )
-                .RemoveInstructions(4)
-                .ThrowIfNotMatch("Unable to patch Egg.GrowUpdate");
+                .RemoveInstructions(4);
 
                 return codeMatcher.Instructions();
             }
@@ -403,29 +415,39 @@ namespace StarLevelSystem.modules.LevelSystem {
             [HarmonyPatch(nameof(CreatureSpawner.Spawn))]
             static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
                 var codeMatcher = new CodeMatcher(instructions, generator);
+                const string method = "CreatureSpawner.Spawn";
+                const string effect = "creatures from fixed spawners get vanilla levels";
                 codeMatcher.MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel)))
-                )
-                .RemoveInstructions(1)
-                .InsertAndAdvance(
-                    Transpilers.EmitDelegate(CreatureSpawnerCharacterLevelControl)
-                )
-                .MatchStartBackwards(
+                    new CodeMatch(OpCodes.Callvirt, CharacterSetLevel)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "SetLevel call", effect); }
+                int setLevel = codeMatcher.Pos;
+                // Vanilla sets a level only `if (i > 1)` inside `if (num2 > 1)`; both become `> 0`, so SLS's call always runs.
+                codeMatcher.MatchStartBackwards(
                     new CodeMatch(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldc_I4_1)
-                )
-                .Advance(1)
-                .RemoveInstructions(1)
-                .Insert(new CodeInstruction(OpCodes.Ldc_I4, 0))
-                .MatchStartBackwards(
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "level test", effect); }
+                int levelTest = codeMatcher.Pos + 1;
+                codeMatcher.Advance(-1).MatchStartBackwards(
                     new CodeMatch(OpCodes.Stloc_S),
                     new CodeMatch(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldc_I4_1)
-                )
-                .Advance(2)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "max level test", effect); }
+                int maxLevelTest = codeMatcher.Pos + 2;
+
+                codeMatcher.MoveTo(setLevel)
                 .RemoveInstructions(1)
-                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0))
-                .ThrowIfNotMatch("Unable to patch CreatureSpawner.Spawn.");
+                .InsertAndAdvance(
+                    Transpilers.EmitDelegate(CreatureSpawnerCharacterLevelControl)
+                );
+                codeMatcher.MoveTo(levelTest)
+                .RemoveInstructions(1)
+                .Insert(new CodeInstruction(OpCodes.Ldc_I4, 0));
+                codeMatcher.MoveTo(maxLevelTest)
+                .RemoveInstructions(1)
+                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0));
 
                 return codeMatcher.Instructions();
             }
@@ -462,10 +484,14 @@ namespace StarLevelSystem.modules.LevelSystem {
             [HarmonyPatch(nameof(SpawnArea.SpawnOne))]
             static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
                 var codeMatcher = new CodeMatcher(instructions, generator);
+                // Type.EmptyTypes, not null: GrillspettAzuAutoStoreCompat hooks AccessTools.Method for every mod and answers
+                // a lookup with no parameter types for an overloaded name with its widest overload, GetComponent(Type).
                 codeMatcher.MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(GameObject), "GetComponent", null, new Type[] { typeof(Character) })),
+                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(GameObject), nameof(GameObject.GetComponent), Type.EmptyTypes, new Type[] { typeof(Character) })),
                     new CodeMatch(OpCodes.Stloc_S)
-                    )
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("SpawnArea.SpawnOne", "GetComponent<Character> call", "spawner creatures roll vanilla levels"); }
+                codeMatcher
                 .Advance(2)
                 .InsertAndAdvance(
                     new CodeInstruction(OpCodes.Ldloc_S, 5),
@@ -474,8 +500,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                     Transpilers.EmitDelegate(SpawnAreaSetCharacterLevelControl)
                     )
                 .CreateLabelOffset(out System.Reflection.Emit.Label label, offset: 28)
-                .InsertAndAdvance(new CodeInstruction(OpCodes.Br, label))
-                .ThrowIfNotMatch("Unable to patch SpawnArea.SpawnOne.");
+                .InsertAndAdvance(new CodeInstruction(OpCodes.Br, label));
 
                 return codeMatcher.Instructions();
             }
@@ -524,40 +549,53 @@ namespace StarLevelSystem.modules.LevelSystem {
             [HarmonyPatch(nameof(SpawnSystem.Spawn))]
             static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
                 var codeMatcher = new CodeMatcher(instructions, generator);
+                const string method = "SpawnSystem.Spawn";
+                const string effect = "creatures and fish from world spawns get vanilla levels";
                 codeMatcher.MatchStartForward(
                     new CodeMatch(OpCodes.Ldfld, AccessTools.Field(typeof(SpawnSystem.SpawnData), nameof(SpawnSystem.SpawnData.m_prefab))),
                     new CodeMatch(OpCodes.Ldarg_2),
                     new CodeMatch(OpCodes.Call),
                     new CodeMatch(OpCodes.Call),
                     new CodeMatch(OpCodes.Stloc_0)
-                )
-                .Advance(5)
-                .InsertAndAdvance(
-                    new CodeInstruction(OpCodes.Ldloc_0),
-                    Transpilers.EmitDelegate(SpawnSystemSetCharacterWithoutZoneLimits)
-                )
-                .MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel)))
-                )
-                .RemoveInstructions(1)
-                .InsertAndAdvance(
-                    Transpilers.EmitDelegate(SpawnSystemSetCharacterLevelControl)
-                )
-                .MatchStartBackwards(
-                    new CodeInstruction(OpCodes.Ldloc_S),
-                    new CodeMatch(OpCodes.Ldc_I4_1)
-                )
-                .Advance(1)
-                .RemoveInstructions(1)
-                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0))
-                .MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(ItemDrop), nameof(ItemDrop.SetQuality)))
-                )
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "Instantiate call", effect); }
+                int spawned = codeMatcher.Pos + 5;
+                codeMatcher.MatchStartForward(
+                    new CodeMatch(OpCodes.Callvirt, CharacterSetLevel)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "SetLevel call", effect); }
+                int setLevel = codeMatcher.Pos;
+                // Vanilla's `if (i > 1)` becomes `> 0`, so level 1 creatures reach SLS too, as from the other spawners. `i`
+                // is a plain local (ldloc.3 today), so any ldloc matches.
+                codeMatcher.MatchStartBackwards(
+                    new CodeMatch(instruction => instruction.IsLdloc()),
+                    new CodeMatch(OpCodes.Ldc_I4_1),
+                    new CodeMatch(instruction => instruction.opcode == OpCodes.Ble || instruction.opcode == OpCodes.Ble_S)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "level test", effect); }
+                int levelTest = codeMatcher.Pos + 1;
+                codeMatcher.MoveTo(setLevel).MatchStartForward(
+                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(ItemDrop), nameof(ItemDrop.SetQuality), new Type[] { typeof(int) }))
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "fish's SetQuality call", effect); }
+                int setQuality = codeMatcher.Pos;
+
+                codeMatcher.MoveTo(setQuality)
                 .RemoveInstructions(1)
                 .InsertAndAdvance(
                     Transpilers.EmitDelegate(SetItemLevelFish)
-                )
-                .ThrowIfNotMatch("Unable to patch SpawnSystem Spawn set level.");
+                );
+                codeMatcher.MoveTo(setLevel)
+                .RemoveInstructions(1)
+                .InsertAndAdvance(
+                    Transpilers.EmitDelegate(SpawnSystemSetCharacterLevelControl)
+                );
+                codeMatcher.MoveTo(levelTest).SetOpcodeAndAdvance(OpCodes.Ldc_I4_0);
+                codeMatcher.MoveTo(spawned)
+                .InsertAndAdvance(
+                    new CodeInstruction(OpCodes.Ldloc_0),
+                    Transpilers.EmitDelegate(SpawnSystemSetCharacterWithoutZoneLimits)
+                );
 
                 return codeMatcher.Instructions();
             }
@@ -569,7 +607,9 @@ namespace StarLevelSystem.modules.LevelSystem {
                 LevelSelection.SetCharacterLevelControl(chara, 1);
             }
 
-            private static void SetItemLevelFish(ItemDrop item, int _providedLevel) {
+            private static void SetItemLevelFish(ItemDrop item, int providedLevel) {
+                // Fish vanilla rolls at level 1 never reached this before the level test was opened up; they still don't.
+                if (providedLevel <= 1) { return; }
                 LevelSelection.SelectCreatureBiomeSettings(item.gameObject, out string creature_name, out DataObjects.CreatureSpecificSetting creature_settings, out BiomeSpecificSetting biome_settings, out Heightmap.Biome biome);
                 int determinedLevel = LevelSelection.DetermineLevel(item.gameObject, creature_name, creature_settings, biome_settings, ValConfig.FishMaxLevel.Value);
                 // not sure we need max quality set high
@@ -598,29 +638,39 @@ namespace StarLevelSystem.modules.LevelSystem {
             [HarmonyPatch(nameof(TriggerSpawner.Spawn))]
             static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
                 var codeMatcher = new CodeMatcher(instructions, generator);
+                const string method = "TriggerSpawner.Spawn";
+                const string effect = "creatures from trigger spawners get vanilla levels";
                 codeMatcher.MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel)))
-                )
-                .RemoveInstructions(1)
-                .InsertAndAdvance(
-                    Transpilers.EmitDelegate(TriggerSpawnerSetCharacterLevelControl)
-                )
-                .MatchStartBackwards(
+                    new CodeMatch(OpCodes.Callvirt, CharacterSetLevel)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "SetLevel call", effect); }
+                int setLevel = codeMatcher.Pos;
+                // Vanilla sets a level only `if (i > 1)` inside `if (m_maxLevel > 1)`; both become `> 0`, so SLS's call always runs.
+                codeMatcher.MatchStartBackwards(
                     new CodeInstruction(OpCodes.Ldloc_S),
                     new CodeMatch(OpCodes.Ldc_I4_1)
-                )
-                .Advance(1)
-                .RemoveInstructions(1)
-                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0))
-                .MatchStartBackwards(
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "level test", effect); }
+                int levelTest = codeMatcher.Pos + 1;
+                codeMatcher.MatchStartBackwards(
                     new CodeInstruction(OpCodes.Ldarg_0),
                     new CodeInstruction(OpCodes.Ldfld, AccessTools.Field(typeof(TriggerSpawner), nameof(TriggerSpawner.m_maxLevel))),
                     new CodeMatch(OpCodes.Ldc_I4_1)
-                )
-                .Advance(2)
+                );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched(method, "max level test", effect); }
+                int maxLevelTest = codeMatcher.Pos + 2;
+
+                codeMatcher.MoveTo(setLevel)
                 .RemoveInstructions(1)
-                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0))
-                .ThrowIfNotMatch("Unable to patch TriggerSpawner.Spawn.");
+                .InsertAndAdvance(
+                    Transpilers.EmitDelegate(TriggerSpawnerSetCharacterLevelControl)
+                );
+                codeMatcher.MoveTo(levelTest)
+                .RemoveInstructions(1)
+                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0));
+                codeMatcher.MoveTo(maxLevelTest)
+                .RemoveInstructions(1)
+                .InsertAndAdvance(new CodeInstruction(OpCodes.Ldc_I4, 0));
 
                 return codeMatcher.Instructions();
             }
@@ -647,10 +697,12 @@ namespace StarLevelSystem.modules.LevelSystem {
             static IEnumerable<CodeInstruction> TranspileMoveNext(IEnumerable<CodeInstruction> instructions /*, ILGenerator generator*/) {
                 var codeMatcher = new CodeMatcher(instructions);
                 codeMatcher.MatchStartForward(
-                    new CodeMatch(OpCodes.Callvirt, AccessTools.Method(typeof(Character), nameof(Character.SetLevel)))
-                    ).RemoveInstructions(1).InsertAndAdvance(
+                    new CodeMatch(OpCodes.Callvirt, CharacterSetLevel)
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("SpawnAbility.Spawn", "SetLevel call", "summoned creatures get vanilla levels"); }
+                codeMatcher.RemoveInstructions(1).InsertAndAdvance(
                     Transpilers.EmitDelegate(SetSpawnAbilityLevelControl)
-                    ).ThrowIfNotMatch("Unable to patch TriggerSpawner Spawn set level.");
+                    );
 
                 return codeMatcher.Instructions();
             }
@@ -689,8 +741,7 @@ namespace StarLevelSystem.modules.LevelSystem {
             [HarmonyPostfix]
             // Both parameter types are pinned because the argumentTypes array is matched exactly:
             // 1.0.7 added `bool cheated` to both OnCreateNew overloads, and a stale one-element
-            // array resolves to no method at all, which makes PatchAll throw and takes the whole
-            // plugin down rather than just this patch.
+            // array resolves to no method at all, and the patch is not applied.
             [HarmonyPatch(nameof(ItemDrop.OnCreateNew), new Type[] { typeof(GameObject), typeof(bool) })]
             static void Postfix(GameObject go) {
                 Character chara = go.GetComponent<Character>();

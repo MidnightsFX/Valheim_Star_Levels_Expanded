@@ -1,12 +1,12 @@
 using StarLevelSystem.common;
 using StarLevelSystem.modules.Exclusion;
+using System.Collections.Generic;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
 
 namespace StarLevelSystem.modules.NemesisSystem {
-    // The dormant "sky object" placed remotely by the server. When its zone loads and the owner's area is
-    // ready, it materializes the stored miniboss (+ minions) on the ground below and destroys itself,
-    // mirroring EpicLoot's AdventureSpawnController.
+    // The dormant "sky object" the server places for a remote boss. The owner's copy drops the stored boss and
+    // minions onto the ground below once the area around it has loaded, then destroys itself.
     internal class NemesisRemoteSpawner : MonoBehaviour {
         private ZNetView znv;
 
@@ -14,24 +14,26 @@ namespace StarLevelSystem.modules.NemesisSystem {
         private const string KeyBiome = "SLS_NRS_BIOME";
         private const string KeyPlaced = "SLS_NRS_PLACED";
 
-        // Updates the owner waits after the area is ready before spawning (lets ground/objects settle).
-        // Time-based: the old frame-count waits (120/240 ticks) ran 4x longer on a 15fps server
-        // than on a 60fps client.
+        // Seconds rather than frames, so a 15 fps server waits as long as a 60 fps client, for terrain colliders and
+        // nearby objects to settle before the group lands.
         private const float WarmupSeconds = 2f;
         private float warmup = 0f;
-        private int diagTick = 0;
-        private bool loggedWaitingForOwner = false;
+        private string waitingFor;
+        private bool removedSelf;
+
+        private static readonly List<ZDO> ZoneObjects = new List<ZDO>();
 
         public void Awake() {
             znv = GetComponent<ZNetView>();
             ZDO zdo = znv != null ? znv.GetZDO() : null;
             bool hasBoss = zdo != null && !string.IsNullOrEmpty(zdo.GetString(KeyBoss, ""));
-            Logger.LogInfo($"[NemesisRemote] spawner Awake at {transform.position} znv={(znv != null)} zdoValid={(zdo != null && zdo.IsValid())} owner={(znv != null && znv.IsOwner())} hasBossData={hasBoss}");
+            Logger.LogNemesis($"[NemesisRemote] spawner loaded at {transform.position} owner={(znv != null && znv.IsOwner())} hasBossData={hasBoss}");
         }
 
         public void OnDestroy() {
-            bool placed = znv != null && znv.IsValid() && znv.GetZDO() != null && znv.GetZDO().GetBool(KeyPlaced, false);
-            Logger.LogInfo($"[NemesisRemote] spawner OnDestroy at {transform.position} warmup={warmup} placed={placed} (placed=false here means culled while dormant, ZDO persists)");
+            // ZNetScene resets the ZDO before destroying the object, so its KeyPlaced can't be read here.
+            if (removedSelf) { return; }
+            Logger.LogNemesis($"[NemesisRemote] spawner at {transform.position} unloaded while dormant; it comes back with its area.");
         }
 
         // Server-side, immediately after Instantiate: write the boss payload onto the ZDO.
@@ -46,38 +48,63 @@ namespace StarLevelSystem.modules.NemesisSystem {
         }
 
         public void Update() {
-            if (znv == null || !znv.IsValid()) { Diag("znv null/invalid"); return; }
-            // Wait until the zone/objects around this spawner are fully loaded on this machine.
-            if (ZNetScene.instance == null || !ZNetScene.instance.IsAreaReady(transform.position)) { Diag("area not ready"); return; }
+            if (znv == null || !znv.IsValid()) { return; }
 
-            // Not the owner: leave it to the one that is. The placeholder is persistent, so the server hands it to a
-            // player as soon as it lies in that player's active area (ZDOMan.ReleaseNearbyZDOS) and that player's copy
-            // spawns the boss; until then nobody is close enough to meet it. This copy used to claim an ownerless
-            // placeholder after a grace period, which is the client-side ownership change SLS no longer makes, and
-            // spawned the boss wherever this client merely had the area loaded.
+            // The placeholder is persistent, so the server hands it to a player as soon as it lies in that player's
+            // active area (ZDOMan.ReleaseNearbyZDOS), and that player's copy spawns the boss. Claiming it here would be
+            // a client-side ownership change, which SLS never makes.
             if (!znv.IsOwner()) {
-                if (!loggedWaitingForOwner) {
-                    Logger.LogInfo($"[NemesisRemote] spawner loaded but not owner at {transform.position} (owner={znv.GetZDO()?.GetOwner()}); waiting for the server to assign it.");
-                    loggedWaitingForOwner = true;
-                }
+                long owner = znv.GetZDO().GetOwner();
+                Waiting(owner == 0 ? "no player has been given it yet" : $"player {owner} owns it");
                 return;
             }
 
-            //if (znv.GetZDO().GetBool(KeyPlaced, false)) { DestroySelf(); return; }
+            if (!IsSpawnAreaReady(transform.position)) {
+                Waiting("its area is still loading");
+                return;
+            }
+
             if (warmup < WarmupSeconds) {
-                if (warmup == 0f) { Logger.LogInfo($"[NemesisRemote] spawner ready (owner + area ready) at {transform.position}, warming up {WarmupSeconds} seconds."); }
+                if (warmup == 0f) { Logger.LogNemesis($"[NemesisRemote] spawner at {transform.position} is ready; spawning in {WarmupSeconds} seconds."); }
                 warmup += Time.deltaTime;
                 return;
             }
-            Logger.LogInfo($"[NemesisRemote] spawner warmup complete at {transform.position}, spawning boss now.");
             SpawnAndDestroy();
-            return;
         }
 
-        // Throttled diagnostic so we can see which gate blocks the spawner without flooding the log.
-        private void Diag(string reason) {
-            diagTick++;
-            if (diagTick % 180 == 1) { Logger.LogInfo($"[NemesisRemote] spawner waiting at {transform.position}: {reason}"); }
+        private void Waiting(string reason) {
+            if (reason == waitingFor) { return; }
+            waitingFor = reason;
+            Logger.LogNemesis($"[NemesisRemote] spawner at {transform.position} is waiting: {reason}.");
+        }
+
+        // ZNetScene.IsAreaReady wants every object in the 3x3 zones around a point built. At the lowest simulation
+        // distance the game hands a player persistent objects in the next zone while building nothing two zones out (and
+        // the diagonal at the next setting), so a spawner the player owned could wait for good. The group lands within a
+        // metre of the spawner: only its own zone has to be built, plus each neighbour that is loaded, as
+        // TerrainComp.IsAreaReadyForSnow checks.
+        private static bool IsSpawnAreaReady(Vector3 position) {
+            ZoneSystem zones = ZoneSystem.instance;
+            ZNetScene scene = ZNetScene.instance;
+            if (zones == null || scene == null || ZDOMan.instance == null) { return false; }
+
+            Vector2s zone = ZoneSystem.GetZone(position);
+            if (!zones.IsZoneLoaded(zone)) { return false; }
+
+            SimulationDistance zoneOnly = new SimulationDistance(0, 0);
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    Vector2s neighbour = new Vector2s(zone.x + dx, zone.y + dy);
+                    if (!zones.IsZoneLoaded(neighbour)) { continue; }
+
+                    ZoneObjects.Clear();
+                    ZDOMan.instance.FindSectorObjects(neighbour, zoneOnly, ZoneObjects);
+                    foreach (ZDO zdo in ZoneObjects) {
+                        if (scene.IsPrefabZDOValid(zdo) && !scene.FindInstance(zdo)) { return false; }
+                    }
+                }
+            }
+            return true;
         }
 
         private void SpawnAndDestroy() {
@@ -118,6 +145,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
 
         private void DestroySelf() {
             if (ZNetScene.instance != null) {
+                removedSelf = true;
                 znv.ClaimOwnership();
                 ZNetScene.instance.Destroy(gameObject);
             }

@@ -46,7 +46,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
 
             ZNetView pv = bundlePrefab.GetComponent<ZNetView>();
             bool hasController = bundlePrefab.GetComponent<NemesisRemoteSpawner>() != null;
-            Logger.LogInfo($"[NemesisRemote] LoadAssets: loaded '{bundlePrefab.name}' znetview={(pv != null)} persistent={(pv != null && pv.m_persistent)} hasController={hasController}");
+            Logger.LogNemesis($"[NemesisRemote] LoadAssets: loaded '{bundlePrefab.name}' znetview={(pv != null)} persistent={(pv != null && pv.m_persistent)} hasController={hasController}");
             if (pv != null) { pv.m_persistent = true; }   // enforce persistence so the placed ZDO survives unload
             if (!hasController) { bundlePrefab.AddComponent<NemesisRemoteSpawner>(); }
 
@@ -55,7 +55,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 PrefabManager.Instance.AddPrefab(new CustomPrefab(bundlePrefab, false));
             }
             SpawnerPrefab = PrefabLookup.Find(SpawnerPrefabName);
-            Logger.LogInfo($"[NemesisRemote] LoadAssets: registered={(SpawnerPrefab != null)} name='{(SpawnerPrefab != null ? SpawnerPrefab.name : "null")}'");
+            Logger.LogNemesis($"[NemesisRemote] LoadAssets: registered={(SpawnerPrefab != null)} name='{(SpawnerPrefab != null ? SpawnerPrefab.name : "null")}'");
         }
 
         // Guarantee the placeholder prefab is present in ZNetScene.m_prefabs/m_namedPrefabs on THIS machine.
@@ -74,7 +74,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
             if (!alreadyRegistered) {
                 PrefabManager.Instance.RegisterToZNetScene(SpawnerPrefab);
             }
-            Logger.LogInfo($"[NemesisRemote] EnsureRegisteredToZNetScene: znetsceneHadPrefab={alreadyRegistered} nowRegistered={ZNetScene.instance.HasPrefab(hash)}");
+            Logger.LogNemesis($"[NemesisRemote] EnsureRegisteredToZNetScene: znetsceneHadPrefab={alreadyRegistered} nowRegistered={ZNetScene.instance.HasPrefab(hash)}");
         }
 
         // -------------------------------------------------------------------------------------------------
@@ -222,7 +222,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 ZPackage pkg = new ZPackage();
                 pkg.Write(DataObjects.yamlSerializer.Serialize(req));
                 ValConfig.ClientPlaceNemesisSpawnerRPC.SendPackage(peer.m_uid, pkg);
-                Logger.LogInfo($"[NemesisRemote] PlaceSpawner: dispatched placeholder for '{boss.BossSpawn?.Prefab}' ({biome}) at {placePos} to peer {peer.m_uid} ({peer.m_playerName}) pin={pinId}");
+                Logger.LogNemesis($"[NemesisRemote] PlaceSpawner: dispatched placeholder for '{boss.BossSpawn?.Prefab}' ({biome}) at {placePos} to peer {peer.m_uid} ({peer.m_playerName}) pin={pinId}");
             } else {
                 // Integrated host: instantiate locally (host is a client that owns and drives the placeholder).
                 InstantiateSpawnerLocally(boss, placePos, biome, pinId, bossName);
@@ -290,13 +290,13 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 }
 
                 if (IsSpawnLocationValid(candidate, biome, out Vector3 groundPoint)) {
-                    Logger.LogInfo($"[NemesisRemote] scout: found valid {biome} location at {groundPoint} after {tries} tries.");
+                    Logger.LogNemesis($"[NemesisRemote] scout: found valid {biome} location at {groundPoint} after {tries} tries.");
                     onComplete?.Invoke(true, groundPoint);
                     yield break;
                 }
             }
 
-            Logger.LogInfo($"[NemesisRemote] scout: exhausted {MaxScoutTries} tries for biome {biome}, no valid location found.");
+            Logger.LogNemesis($"[NemesisRemote] scout: exhausted {MaxScoutTries} tries for biome {biome}, no valid location found.");
             onComplete?.Invoke(false, Vector3.zero);
         }
 
@@ -399,7 +399,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
             List<ExtendedCharacterDrop> biomeLoot = null;
             BiomeRegistry.TryGetEntry(NemesisSystemData.SLE_Nemesis_Settings.NemesisBossLootTables, biome, out biomeLoot);
             Quaternion rot = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
-            Logger.LogInfo($"[NemesisRemote] SpawnMinibossGroup at {point} biome={biome} boss='{boss.BossSpawn?.Prefab}' minions={boss.Minions?.Count ?? 0} biomeLoot={(biomeLoot?.Count ?? 0)}");
+            Logger.LogNemesis($"[NemesisRemote] SpawnMinibossGroup at {point} biome={biome} boss='{boss.BossSpawn?.Prefab}' minions={boss.Minions?.Count ?? 0} biomeLoot={(biomeLoot?.Count ?? 0)}");
 
             // Minions keep their own drops. They used to be given the boss's table as well, so a group of up to four
             // stacks of a dozen or more paid it out once per minion: thousands of coins where the boss alone drops hundreds.
@@ -432,7 +432,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 GameObject cgo = GameObject.Instantiate(go, determinedSpawn, rot);
                 Character spawnChara = cgo.GetComponent<Character>();
                 if (spawnChara == null) { Logger.LogWarning($"[NemesisRemote] spawn '{spawn.Prefab}' has no Character component, skipping."); continue; }
-                Logger.LogInfo($"[NemesisRemote] instantiated '{spawn.Prefab}' (boss={spawn.IsBoss}) at {determinedSpawn}");
+                Logger.LogNemesis($"[NemesisRemote] instantiated '{spawn.Prefab}' (boss={spawn.IsBoss}) at {determinedSpawn}");
 
                 if (spawn.Faction != Character.Faction.TrainingDummy) {
                     spawnChara.m_faction = spawn.Faction;

@@ -636,7 +636,7 @@ namespace StarLevelSystem.common {
 # authoritative; edits apply live.
 #
 # DO NOT edit NemesisVersion: a version that does not match this build resets
-# the whole file to the defaults on load.
+# the whole file to the defaults on load, unless this build can update it.
 #
 # NOTE: AvailableMiniBosses is written by the SERVER at runtime - minibosses
 # created from player killers are added and spawned ones are removed, and the

@@ -11,8 +11,9 @@ namespace StarLevelSystem.Data
         public static NemesisConfiguration SLE_Nemesis_Settings = DefaultConfiguration;
 
         public static readonly NemesisConfiguration DefaultConfiguration = new NemesisConfiguration() {
-            // 6: loot table chances are fractions like everywhere else; 5 wrote them as percentages (see MigrateToCurrent).
-            NemesisVersion = 6,
+            // 7: creature names that match no prefab are corrected; 5 and 6 shipped them (see MigrateToCurrent).
+            // 6: loot table chances are fractions like everywhere else; 5 wrote them as percentages.
+            NemesisVersion = 7,
             NemesisActionCooldownSeconds = 10,
             NemesisInfluenceRadius = 300f,
             NemesisMinSpawnDistance = 30f,
@@ -281,10 +282,10 @@ namespace StarLevelSystem.Data
                     new NemesisMinion() { PrefabName = "Greyling", MinAmount = 2, MaxAmount = 5, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                 }},
                 { Heightmap.Biome.BlackForest, new List<NemesisMinion>() {
-                    new NemesisMinion() { PrefabName = "GreyDwarf", MinAmount = 6, MaxAmount = 12, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
-                    new NemesisMinion() { PrefabName = "GreyDwarfShaman", MinAmount = 2, MaxAmount = 4, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "Greydwarf", MinAmount = 6, MaxAmount = 12, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "Greydwarf_Shaman", MinAmount = 2, MaxAmount = 4, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                     new NemesisMinion() { PrefabName = "Skeleton", MinAmount = 4, MaxAmount = 10, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
-                    new NemesisMinion() { PrefabName = "SkeletonArcher", MinAmount = 3, MaxAmount = 6, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "Skeleton_Poison", MinAmount = 3, MaxAmount = 6, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                 }},
                 { Heightmap.Biome.Swamp, new List<NemesisMinion>() {
                     new NemesisMinion() { PrefabName = "Surtling", MinAmount = 6, MaxAmount = 12, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
@@ -300,13 +301,13 @@ namespace StarLevelSystem.Data
                 }},
                 { Heightmap.Biome.Plains, new List<NemesisMinion>() {
                     new NemesisMinion() { PrefabName = "Deathsquito", MinAmount = 4, MaxAmount = 8, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 3f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
-                    new NemesisMinion() { PrefabName = "Fuling", MinAmount = 6, MaxAmount = 12, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
-                    new NemesisMinion() { PrefabName = "FulingArcher", MinAmount = 5, MaxAmount = 9, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
-                    new NemesisMinion() { PrefabName = "FulingShaman", MinAmount = 2, MaxAmount = 4, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "Goblin", MinAmount = 6, MaxAmount = 12, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "GoblinArcher", MinAmount = 5, MaxAmount = 9, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "GoblinShaman", MinAmount = 2, MaxAmount = 4, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                 }},
                 { Heightmap.Biome.Mistlands, new List<NemesisMinion>() {
                     new NemesisMinion() { PrefabName = "Seeker", MinAmount = 4, MaxAmount = 7, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
-                    new NemesisMinion() { PrefabName = "DvergerRouge", MinAmount = 3, MaxAmount = 6, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
+                    new NemesisMinion() { PrefabName = "Dverger", MinAmount = 3, MaxAmount = 6, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                     new NemesisMinion() { PrefabName = "DvergerMage", MinAmount = 2, MaxAmount = 5, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                     new NemesisMinion() { PrefabName = "Gjall", MinAmount = 2, MaxAmount = 4, CreatureBaseValueModifiers = new Dictionary<CreatureBaseAttribute, float>() { { CreatureBaseAttribute.BaseHealth, 2f } }, CreaturePerLevelValueModifiers = new Dictionary<CreaturePerLevelAttribute, float>() { { CreaturePerLevelAttribute.DamagePerLevel, 0.01f } } },
                 }},
@@ -440,7 +441,7 @@ namespace StarLevelSystem.Data
                     }},
                     { Heightmap.Biome.Swamp, new List<NemesisSpawn>() {
                         new NemesisSpawn() {
-                            Prefab = "DraugrElite",
+                            Prefab = "Draugr_Elite",
                             IsBoss = true,
                             Faction = Character.Faction.Boss,
                             CreatureAI = AI.Alerted,
@@ -807,11 +808,15 @@ namespace StarLevelSystem.Data
 
         // Any version other than the current one is replaced wholesale -- the original check was != rather
         // than <, so a newer file was discarded too, and that behaviour is preserved deliberately -- unless it is
-        // version 5, whose only difference is fixed in place. Same shape as RaidsData.MigrateToCurrent.
+        // version 5 or 6, whose differences are fixed in place. Same shape as RaidsData.MigrateToCurrent.
         internal static NemesisConfiguration MigrateToCurrent(NemesisConfiguration parsed) {
-            if (parsed != null && parsed.NemesisVersion == 5) {
-                int rescaled = RescalePercentLootChances(parsed);
-                Logger.LogInfo($"Nemesis config is from version 5; converted {rescaled} loot drop chances from percentages and kept everything else.");
+            if (parsed != null && (parsed.NemesisVersion == 5 || parsed.NemesisVersion == 6)) {
+                if (parsed.NemesisVersion == 5) {
+                    int rescaled = RescalePercentLootChances(parsed);
+                    Logger.LogInfo($"Nemesis config is from version 5; converted {rescaled} loot drop chances from percentages.");
+                }
+                int renamed = CorrectShippedPrefabNames(parsed);
+                Logger.LogInfo($"Nemesis config is from version {parsed.NemesisVersion}; corrected {renamed} creature names that match no prefab and kept everything else.");
                 return parsed;
             }
             Logger.LogInfo("Nemesis config version does not match this build, resetting it to the defaults.");
@@ -851,6 +856,57 @@ namespace StarLevelSystem.Data
                 rescaled++;
             }
             return rescaled;
+        }
+
+        // Versions 5 and 6 shipped these names, which no prefab has, so every pick of one was skipped. Vanilla has no
+        // archer-only skeleton (Skeleton itself rolls a bow one time in five), so that slot became Rancid remains.
+        private static readonly Dictionary<string, string> ShippedPrefabNameFixes = new Dictionary<string, string>() {
+            { "GreyDwarf", "Greydwarf" },
+            { "GreyDwarfShaman", "Greydwarf_Shaman" },
+            { "SkeletonArcher", "Skeleton_Poison" },
+            { "Fuling", "Goblin" },
+            { "FulingArcher", "GoblinArcher" },
+            { "FulingShaman", "GoblinShaman" },
+            { "DvergerRouge", "Dverger" },
+            { "DraugrElite", "Draugr_Elite" },
+        };
+
+        private static int CorrectShippedPrefabNames(NemesisConfiguration config) {
+            int renamed = 0;
+            if (config.NemesisMinionTemplatesByBiome != null) {
+                foreach (List<NemesisMinion> minions in config.NemesisMinionTemplatesByBiome.Values) {
+                    if (minions == null) { continue; }
+                    foreach (NemesisMinion minion in minions) {
+                        if (minion != null && ShippedPrefabNameFixes.TryGetValue(minion.PrefabName ?? "", out string fixedName)) {
+                            minion.PrefabName = fixedName;
+                            renamed++;
+                        }
+                    }
+                }
+            }
+            if (config.RemoteSpawning?.BossCandidatesByBiome != null) {
+                foreach (List<NemesisSpawn> candidates in config.RemoteSpawning.BossCandidatesByBiome.Values) {
+                    renamed += CorrectShippedPrefabNames(candidates);
+                }
+            }
+            if (config.ChanceChanges?.CreatureOps != null) {
+                foreach (NemesisChanceEntry entry in config.ChanceChanges.CreatureOps.Values) {
+                    renamed += CorrectShippedPrefabNames(entry?.SpawnConfig);
+                }
+            }
+            return renamed;
+        }
+
+        private static int CorrectShippedPrefabNames(List<NemesisSpawn> spawns) {
+            if (spawns == null) { return 0; }
+            int renamed = 0;
+            foreach (NemesisSpawn spawn in spawns) {
+                if (spawn != null && ShippedPrefabNameFixes.TryGetValue(spawn.Prefab ?? "", out string fixedName)) {
+                    spawn.Prefab = fixedName;
+                    renamed++;
+                }
+            }
+            return renamed;
         }
     }
 }

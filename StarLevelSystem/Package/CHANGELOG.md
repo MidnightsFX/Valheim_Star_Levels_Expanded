@@ -1,3 +1,11 @@
+**1.37.1**
+ ---
+ ```
+- Fixes Nemesis minions and a Swamp Nemesis boss that never appeared
+- Black Forest Nemesis bosses bring rancid remains in place of skeleton archers
+- Remote Nemesis bosses no longer wait for the areas around them to finish loading
+```
+
 **1.37.0**
  ---
  ```

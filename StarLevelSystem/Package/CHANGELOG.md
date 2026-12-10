@@ -1,3 +1,10 @@
+**1.37.0**
+ ---
+ ```
+- Improves compatibility with other mods which break asset loading
+- Improves compatibility with mods which intercept all patches and modify them
+```
+
 **1.36.1**
  ---
  ```

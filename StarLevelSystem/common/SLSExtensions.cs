@@ -5,7 +5,6 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using System.Reflection.Emit;
 using System.Text;
 using UnityEngine;
@@ -56,103 +55,30 @@ namespace StarLevelSystem.common
             return !firstNotSecond.Any() && !secondNotFirst.Any();
         }
 
-        public static int GetLabelValue(Label label) {
-            MethodInfo privateMethod = typeof(Label).GetMethod("GetLabelValue", BindingFlags.NonPublic | BindingFlags.Instance);
-            return (int)privateMethod.Invoke(label, null);
-        }
-
         public static CodeMatcher CreateLabelOffset(this CodeMatcher matcher, out Label label, int offset = 0)
         {
             return matcher.CreateLabelAt(matcher.Pos + offset, out label);
         }
 
-        public static CodeMatcher ExtractLabel( this CodeMatcher matcher, out Label elabel, int searchrange = 1, int labelToSelect = 0) {
-            elabel = default;
+        private static readonly HashSet<string> UnpatchedWarned = new HashSet<string>();
 
-            var list = matcher.Instructions();
-            int end = Math.Min(list.Count, matcher.Pos + 1 + searchrange);
-            bool found = false;
-            List<Label> foundLabels = new List<Label>();
-            for (int i = matcher.Pos + 1; i < end; i++) {
-                var instr = list[i];
-                if (instr.labels is { Count: > 0 }) {
-                    Logger.LogDebug($"found labels: {instr.labels.Count}");
-                    int labelindex = 0;
-                    foreach(Label lb in instr.labels) {
-                        foundLabels.Add(lb);
-                        if (foundLabels.Count == labelToSelect + 1) {
-                            Logger.LogDebug($"Selected Label {GetLabelValue(lb)}");
-                            instr.labels.RemoveAt(labelindex);
-                        }
-                        labelindex++;
-                    }
-                    return matcher; // keep matcher at current position
-                }
+        // What a transpiler returns when an anchor is missing, instead of throwing. A transpiler that throws stays
+        // registered, so every later patch of that method by any mod fails with it, and its whole patch class is switched
+        // off. Harmony reruns a transpiler each time another mod patches its method, hence one warning per method.
+        public static IEnumerable<CodeInstruction> LeaveUnpatched(this CodeMatcher matcher, string method, string anchor, string effect)
+        {
+            if (UnpatchedWarned.Add(method)) {
+                Logger.LogWarning($"{method} is left unpatched, so {effect}: its {anchor} was not found, probably because another mod changed it first.");
             }
-
-            if (found == false) {
-                throw new InvalidOperationException($"No label found within {searchrange} instructions ahead of position {matcher.Pos}.");
-            }
-            
-            return matcher; // keep matcher at current position
+            return matcher.Instructions();
         }
 
-        public static CodeMatcher ExtractLabelOnNextInstructionOfType(this CodeMatcher matcher, CodeInstruction op, out Label label) {
-            List<CodeInstruction> list = matcher.Instructions().GetRange(matcher.Pos - 1, matcher.Instructions().Count - matcher.Pos - 1);
-            bool matched = false;
-            label = default;
-            foreach (CodeInstruction ci in list) {
-                if (ci != op) { continue; }
-
-                matched = true;
-                if (ci.labels.Count > 0) {
-                    label = ci.labels[0];
-                } else {
-                    Logger.LogWarning($"No Labels found on the selected CodeInstruction {ci.opcode}");
-                }
-            }
-            if (!matched) {
-                throw new InvalidOperationException($"Did not match an opcode.");
-            }
-
-            return matcher; // keep matcher at current position
+        // CodeMatcher's position has no public setter. Transpilers find every anchor before changing anything, then go
+        // back to each one, latest first, so an insert or removal never shifts a position still to be used.
+        public static CodeMatcher MoveTo(this CodeMatcher matcher, int pos)
+        {
+            return matcher.Start().Advance(pos);
         }
-
-        public static CodeMatcher SelectLabelInRange(this CodeMatcher matcher, int key, out Label label, int keyindex = 0) {
-            List<CodeInstruction> list = matcher.Instructions();
-            int index = 0;
-            label = default;
-            Dictionary<int, List<Label>> labelLoc = new Dictionary<int, List<Label>>();
-            foreach (CodeInstruction ci in list) {
-                if (ci.labels.Count > 0) {
-                    labelLoc.Add(index, ci.labels);
-                    Logger.LogDebug($"Found Label at index {index} on {ci.opcode} label-target: {ci.labels[0]}");
-                }
-                index++;
-            }
-            if (labelLoc.ContainsKey(key)) {
-                if (labelLoc[key].Count > 0) {
-                    label = labelLoc[key][keyindex];
-                } else {
-                    label = labelLoc[key][0];
-                }
-            } else {
-                Logger.LogWarning($"Keyed label was not found with key {key}");
-            }
-
-            Logger.LogDebug($"Label indexes {String.Join(",",labelLoc.Keys)} current position: {matcher.Pos}");
-
-            return matcher; // keep matcher at current position
-        }
-
-
-        public static CodeMatcher ExtractFirstLabel(this CodeMatcher matcher, out Label label) {
-            label = matcher.Labels.First();
-            matcher.Labels.Clear();
-
-            return matcher;
-        }
-
 
         /// <summary>
         /// Pack a ZDOID list into a single ZDO-storable string: "userID:id" entries joined with ','.

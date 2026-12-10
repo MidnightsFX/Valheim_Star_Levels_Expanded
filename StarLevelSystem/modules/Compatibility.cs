@@ -122,7 +122,7 @@ namespace StarLevelSystem.modules
                 }
                 if (plugins.Keys.Contains("org.bepinex.plugins.jewelcrafting")) {
                     IsJewelcraftingEnabled = true;
-                    JewelcraftingBossHudPostfix = AccessTools.Method("Jewelcrafting.WorldBosses.BossHud+DisplayMultipleBossHuds:Postfix");
+                    JewelcraftingBossHudPostfix = AccessTools.Method("Jewelcrafting.WorldBosses.BossHud+DisplayMultipleBossHuds:Postfix", new[] { typeof(EnemyHud) });
                     if (JewelcraftingBossHudPostfix == null) {
                         Logger.LogWarning("Jewelcrafting detected but DisplayMultipleBossHuds.Postfix could not be found; boss-HUD compatibility patch will be skipped.");
                     }
@@ -223,9 +223,13 @@ namespace StarLevelSystem.modules
         internal static void ApplyConditionalPatches(Harmony harmony) {
             if (IsExpandWorldDataEnabled) { ExpandWorldDataBiomes.ApplyPatches(harmony); }
             if (IsJewelcraftingEnabled && JewelcraftingBossHudPostfix != null) {
-                harmony.Patch(JewelcraftingBossHudPostfix,
-                    prefix: new HarmonyMethod(AccessTools.Method(typeof(Compatibility), nameof(SkipJewelcraftingBossHud))));
-                Logger.LogInfo("Jewelcrafting detected; suppressing its multi-boss HUD layout so SLS controls the boss healthbars.");
+                try {
+                    harmony.Patch(JewelcraftingBossHudPostfix,
+                        prefix: new HarmonyMethod(AccessTools.Method(typeof(Compatibility), nameof(SkipJewelcraftingBossHud), Type.EmptyTypes)));
+                    Logger.LogInfo("Jewelcrafting detected; suppressing its multi-boss HUD layout so SLS controls the boss healthbars.");
+                } catch (Exception e) {
+                    Logger.LogError($"Could not patch Jewelcrafting's multi-boss HUD layout, so it keeps its own boss healthbars: {e.GetBaseException().Message}");
+                }
             }
         }
 

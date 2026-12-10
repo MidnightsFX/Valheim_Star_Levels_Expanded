@@ -112,7 +112,7 @@ namespace StarLevelSystem.modules.UI {
         private static bool CanPushRemoteConfig() {
             if (syncChangedConfigResolved == false) {
                 syncChangedConfigResolved = true;
-                syncChangedConfig = AccessTools.Method(typeof(SynchronizationManager), "SynchronizeChangedConfig");
+                syncChangedConfig = AccessTools.Method(typeof(SynchronizationManager), "SynchronizeChangedConfig", Type.EmptyTypes);
                 if (syncChangedConfig == null) {
                     Logger.LogWarning("Jotunn's SynchronizeChangedConfig could not be found, so a remote admin " +
                         "cannot push config changes. The quick configure button will not be offered off-host.");

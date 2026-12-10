@@ -57,8 +57,8 @@ namespace StarLevelSystem.modules.Sizes {
         [HarmonyPatch]
         public static class ModifyRagdoll {
             static IEnumerable<MethodBase> TargetMethods() {
-                yield return AccessTools.Method(typeof(Character), nameof(Character.OnRagdollCreated));
-                yield return AccessTools.Method(typeof(Humanoid), nameof(Humanoid.OnRagdollCreated));
+                yield return AccessTools.Method(typeof(Character), nameof(Character.OnRagdollCreated), new Type[] { typeof(Ragdoll) });
+                yield return AccessTools.Method(typeof(Humanoid), nameof(Humanoid.OnRagdollCreated), new Type[] { typeof(Ragdoll) });
             }
 
             public static void Postfix(Character __instance, Ragdoll ragdoll) {

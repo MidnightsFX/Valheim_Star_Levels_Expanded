@@ -194,10 +194,12 @@ namespace StarLevelSystem.modules.UI {
                     new CodeMatch(OpCodes.Ldfld),
                     new CodeMatch(OpCodes.Callvirt),
                     new CodeMatch(OpCodes.Stloc_S)
-                    ).InsertAndAdvance(
+                    );
+                if (codeMatcher.IsInvalid) { return codeMatcher.LeaveUnpatched("EnemyHud.UpdateHuds", "level star update", "creature huds show only vanilla's level stars"); }
+                codeMatcher.InsertAndAdvance(
                     new CodeInstruction(OpCodes.Ldloc_S, (byte)6), // Load the hud instance that is being manipulated
                     Transpilers.EmitDelegate(UIHudControl.UpdateHudForAllLevels)
-                    ).RemoveInstructions(23).ThrowIfNotMatch("Unable to patch Enemy Hud update, levels will not be displayed properly.");
+                    ).RemoveInstructions(23);
 
                 return codeMatcher.Instructions();
             }

@@ -14,6 +14,7 @@ using StarLevelSystem.modules.NemesisSystem;
 using StarLevelSystem.modules.Raids;
 using StarLevelSystem.modules.Sizes;
 using StarLevelSystem.modules.UI;
+using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -32,7 +33,7 @@ namespace StarLevelSystem
     {
         public const string PluginGUID = "MidnightsFX.StarLevelSystem";
         public const string PluginName = "StarLevelSystem";
-        public const string PluginVersion = "1.36.1";
+        public const string PluginVersion = "1.37.0";
 
         public ValConfig cfg;
         // No Jotunn instances should be created before Awake, or RPC names will not match
@@ -52,7 +53,8 @@ namespace StarLevelSystem
             BiomeRegistry.Init();
 
             EmbeddedResourceBundle = LoadEmbeddedBundle("StarLevelSystem.assets.starlevelsystems");
-            HarmonyInstance = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly(), harmonyInstanceId: PluginGUID);
+            HarmonyInstance = new Harmony(PluginGUID);
+            PatchEachClass(HarmonyInstance);
             Compatibility.ApplyConditionalPatches(HarmonyInstance);
             Colorization.UpdateMapColorSelection();
             Colorization.UpdateZoneOverlayColorSelection();
@@ -62,7 +64,6 @@ namespace StarLevelSystem
             PrefabManager.OnVanillaPrefabsAvailable += CreatureModifiersData.LoadPrefabs;
             PrefabManager.OnVanillaPrefabsAvailable += UpdateLevelsOnChange.UpdateFishMaxLevel;
             PrefabManager.OnVanillaPrefabsAvailable += UpdateLevelsOnChange.UpdateFishScaleByQuality;
-            PrefabManager.OnVanillaPrefabsAvailable += UIHudControl.SetDefaultStar;
             PrefabManager.OnVanillaPrefabsAvailable += NemesisRemoteSpawnControl.LoadAssets;
 
             PrefabManager.OnPrefabsRegistered += PrefabLookup.ResetWarnings;
@@ -86,6 +87,19 @@ namespace StarLevelSystem
             //Jotunn.Logger.LogInfo("Star Levels have been expanded.");
             // TODO: consider finishing documentation generation
             //DocumentationUpdater.UpdateDocumentation();
+        }
+
+        // Class by class rather than Harmony.CreateAndPatchAll: HarmonyX's PatchAll rethrows the first patch class that
+        // fails, which ends Awake there and leaves every later class unpatched, so one clash with another mod or a game
+        // update would switch off all of SLS instead of one feature.
+        private static void PatchEachClass(Harmony harmony) {
+            foreach (Type type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly())) {
+                try {
+                    harmony.CreateClassProcessor(type).Patch();
+                } catch (Exception e) {
+                    Log.LogError($"The patches in {type.FullName} could not be applied, so that part of SLS is off: {e.GetBaseException().Message}");
+                }
+            }
         }
 
         private static AssetBundle LoadEmbeddedBundle(string resourceName) {

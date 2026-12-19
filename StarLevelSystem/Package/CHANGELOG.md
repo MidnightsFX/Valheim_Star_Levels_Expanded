@@ -1,3 +1,10 @@
+**1.37.2**
+ ---
+ ```
+- The quick configure window, its prompts and its tooltips now follow the game's GUI scale, so they are no longer tiny on high resolution screens
+- Fire, frost and lightning creatures have new visual effects that are easier to tell apart
+```
+
 **1.37.1**
  ---
  ```

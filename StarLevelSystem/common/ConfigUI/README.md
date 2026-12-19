@@ -246,6 +246,24 @@ makes it usable for lists a dropdown never could be.
 Every button goes through `ClickSoundOnly`. Jotunn gives a button a select sound as well as its click, and a
 mouse press selects the button, so otherwise one click plays both.
 
+## Scaling
+
+Every panel the kit builds (`CreatePanel`, the picker, the prompt, the launcher's list) is drawn at the game's
+own GUI scale: 1080p is 1, times the player's GUI scale setting (Settings > Accessibility), the same formula as
+Valheim's `GuiScaler`. A `ConfigUIScaler` on the panel sets its `localScale` every frame, so it follows a window
+resize or a changed setting while open, and shrinks a panel that would otherwise run off the screen.
+
+`CustomGUIFront` does not do this by itself. In the start scene Jotunn nests it under Valheim's `GUI` canvas,
+which `GuiScaler` drives, so it is scaled there. In a world its parent (`_GameMain/LoadingGUI`) has no canvas, so
+`CustomGUIFront` is a root canvas of its own at a fixed scale of 1, and a panel is the same number of pixels at
+every resolution: tiny at 4K. The scaler divides by whatever scale the parent already has, so it is a no-op in
+the start scene and the fix in a world.
+
+A panel built outside the kit — a prefab instantiated under `CustomGUIFront` — calls
+`ConfigUI.ScaleWithGui(panel)` itself. Put it on the fixed-size panel, never on a full-screen overlay or dimmer
+around it, which must keep covering the screen; the panel scales around its own pivot. A tooltip or popup
+parented to `CustomGUIFront` apart from the panel needs it too.
+
 ## Input blocking
 
 Every `InputField` in a Valheim UI leaks keystrokes into the game. `CreatePanel` attaches a
@@ -305,6 +323,8 @@ Copy `Common/Config/UI/`, then:
    default `Auto`, not `IsAdminOnly`), pick a record key, and queue the popup as
    `Examples/ExampleWelcomePopup.cs` does. Any other popup that opens by itself on the main menu goes
    through `ConfigUIStartupPopups.Enqueue`.
+7. Only if the mod builds panels of its own outside the kit (prefabs): call `ConfigUI.ScaleWithGui` on each
+   (see [Scaling](#scaling)).
 
 The broker patches `Menu.Start` with a private Harmony instance keyed on the frozen object name, so a
 second mod's copy cannot double-patch it and a plugin calling `Harmony.CreateAndPatchAll(assembly)`

@@ -40,6 +40,7 @@ namespace StarLevelSystem.common {
                 parent: overlay.transform,
                 anchorMin: new Vector2(0.5f, 0.5f), anchorMax: new Vector2(0.5f, 0.5f),
                 position: new Vector2(0f, 0f), width: PanelW, height: panelH, draggable: true);
+            ConfigUI.ScaleWithGui(panel);
 
             ConfigUI.AddText(panel.transform, 0f, 14f, PanelW, 30f, title, 18, TextAnchor.MiddleCenter,
                 GUIManager.Instance.ValheimYellow);

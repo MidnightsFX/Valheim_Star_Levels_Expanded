@@ -190,6 +190,7 @@ namespace StarLevelSystem.modules.UI {
             overlay.AddComponent<MainMenuGuard>();
             overlay.AddComponent<EscapeCloser>();
             panel = Find(overlay.transform, "Woodpanel");
+            ConfigUI.ScaleWithGui(panel);
 
             // Found before the pages go in: a page can use the same names, and Find looks through everything under the panel.
             Transform shell = panel.transform;
@@ -435,6 +436,7 @@ namespace StarLevelSystem.modules.UI {
             CloseConfirm();
             confirmOverlay = Spawn("SLS_QC_ConfirmDiscard", GUIManager.CustomGUIFront.transform);
             Transform box = confirmOverlay.transform;
+            ConfigUI.ScaleWithGui(Find(box, "Woodpanel"));
             BindButton(box, "KeepEditing", CloseConfirm);
             BindButton(box, "Discard", ClosePanel);
             BindButton(box, "SaveClose", () => {
@@ -448,6 +450,7 @@ namespace StarLevelSystem.modules.UI {
             CloseConfirm();
             confirmOverlay = Spawn("SLS_QC_Confirm", GUIManager.CustomGUIFront.transform);
             Transform box = confirmOverlay.transform;
+            ConfigUI.ScaleWithGui(Find(box, "Woodpanel"));
             SetText(box, "Title", title);
             SetText(box, "Body", body);
             BindButton(box, "KeepEditing", CloseConfirm);

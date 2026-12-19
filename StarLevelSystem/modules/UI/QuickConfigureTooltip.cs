@@ -150,6 +150,7 @@ namespace StarLevelSystem.modules.UI {
             label = QuickConfigPrefabs.Get<Text>(root.transform, "Label");
 
             root.AddComponent<TooltipFollower>();
+            ConfigUI.ScaleWithGui(root);
             root.SetActive(false);
         }
 
@@ -173,13 +174,16 @@ namespace StarLevelSystem.modules.UI {
                 return;
             }
 
-            Vector2 size = rect.sizeDelta;
+            // In the parent's units, which the box is scaled up from (see ConfigUI.ScaleWithGui).
+            float scale = rect.localScale.x;
+            Vector2 size = rect.sizeDelta * scale;
+            float gap = CursorGap * scale;
             Rect bounds = parent.rect;
-            float x = local.x + CursorGap;
-            float y = local.y - CursorGap;
+            float x = local.x + gap;
+            float y = local.y - gap;
             // Flip to the other side of the cursor rather than sliding, so the box never sits on top of what it describes.
-            if (x + size.x > bounds.xMax) { x = local.x - CursorGap - size.x; }
-            if (y - size.y < bounds.yMin) { y = local.y + CursorGap + size.y; }
+            if (x + size.x > bounds.xMax) { x = local.x - gap - size.x; }
+            if (y - size.y < bounds.yMin) { y = local.y + gap + size.y; }
             rect.anchoredPosition = new Vector2(
                 Mathf.Clamp(x, bounds.xMin, Mathf.Max(bounds.xMin, bounds.xMax - size.x)),
                 Mathf.Clamp(y, Mathf.Min(bounds.yMax, bounds.yMin + size.y), bounds.yMax));

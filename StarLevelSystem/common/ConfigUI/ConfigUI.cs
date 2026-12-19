@@ -68,6 +68,63 @@ namespace StarLevelSystem.common {
             }
         }
 
+        // --- Scaling --------------------------------------------------------------------------------
+
+        // Valheim draws its own GUI through GuiScaler: 1080p is scale 1, times the player's GUI scale setting
+        // (Settings > Accessibility). CustomGUIFront only gets that in the start scene, where Jotunn nests it
+        // under the GUI canvas. In a world its parent (_GameMain/LoadingGUI) has no canvas, so CustomGUIFront is
+        // a root canvas of its own at a fixed scale of 1, and a panel there is the same number of pixels at
+        // every resolution: a quarter of the area it should have at 4K.
+        private static float guiScaleSetting;
+        private static float guiScaleReadAt;
+
+        internal static float GameGuiScale() {
+            // Read now and then rather than every frame: it changes only when the player applies their settings.
+            if (guiScaleSetting <= 0f || Time.unscaledTime - guiScaleReadAt > 1f) {
+                guiScaleSetting = PlatformPrefs.GetFloat("GuiScale", GuiScaler.PlatformDefaultScaling);
+                guiScaleReadAt = Time.unscaledTime;
+            }
+            return Mathf.Min(Screen.width / 1920f, Screen.height / 1080f) * guiScaleSetting;
+        }
+
+        // Draws a panel at the game's GUI scale wherever it is parented, and keeps it there as the window or the
+        // setting changes. Put it on the panel itself, never on a full-screen overlay, which must keep covering
+        // the screen. Meant for a panel of fixed size: it scales around the panel's pivot.
+        internal static void ScaleWithGui(GameObject panel) {
+            if (panel != null && panel.GetComponent<ConfigUIScaler>() == null) { panel.AddComponent<ConfigUIScaler>(); }
+        }
+
+        internal class ConfigUIScaler : MonoBehaviour {
+            private const float ScreenFit = 0.95f;
+
+            public void OnEnable() {
+                Apply();
+            }
+
+            public void LateUpdate() {
+                Apply();
+            }
+
+            private void Apply() {
+                RectTransform rt = transform as RectTransform;
+                if (rt == null || rt.parent == null) { return; }
+                // On a screen space overlay canvas, world units are pixels.
+                float parentPixels = rt.parent.lossyScale.x;
+                if (parentPixels <= 0f) { return; }
+
+                float scale = GameGuiScale() / parentPixels;
+                // A panel laid out for 1080p, at a large GUI scale on a small screen, would run off its edges.
+                Vector2 size = rt.rect.size;
+                if (size.x > 0f && size.y > 0f) {
+                    scale = Mathf.Min(scale, ScreenFit * Screen.width / (size.x * parentPixels),
+                        ScreenFit * Screen.height / (size.y * parentPixels));
+                }
+                if (scale > 0f && Mathf.Abs(rt.localScale.x - scale) > 0.0001f) {
+                    rt.localScale = new Vector3(scale, scale, 1f);
+                }
+            }
+        }
+
         // --- Containers -----------------------------------------------------------------------------
 
         internal static GameObject NewUI(string name, Transform parent, params Type[] components) {
@@ -143,6 +200,7 @@ namespace StarLevelSystem.common {
                 width: w, height: h, draggable: true);
 
             panel.AddComponent<ConfigUIInputGuard>().Hold();
+            ScaleWithGui(panel);
 
             AddText(panel.transform, 0f, 16f, w, RowHeight, title, 22, TextAnchor.MiddleCenter,
                 GUIManager.Instance.ValheimYellow);

@@ -1066,14 +1066,14 @@ namespace StarLevelSystem.modules.UI {
         }
 
         // Valheim's HUD canvas is a ConstantPixelSize CanvasScaler whose scaleFactor is driven by
-        // GuiScaler (= Min(Screen.width/1920, Screen.height/1080) * GuiScale). Canvas-local units
-        // therefore equal pixels / scaleFactor, which is what localPosition/sizeDelta operate in.
+        // GuiScaler. Canvas-local units therefore equal pixels / scaleFactor, which is what
+        // localPosition/sizeDelta operate in.
         internal static float GetHudScaleFactor(EnemyHud hud) {
             Canvas canvas = hud != null ? hud.GetComponentInParent<Canvas>() : null;
             float sf = canvas != null && canvas.rootCanvas != null ? canvas.rootCanvas.scaleFactor : 0f;
             if (sf <= 0f) {
                 // CanvasScaler may not have run its first Update yet (e.g. during EnemyHud.Awake).
-                sf = Mathf.Min(Screen.width / 1920f, Screen.height / 1080f) * PlatformPrefs.GetFloat("GuiScale", 1f);
+                sf = ConfigUI.GameGuiScale();
             }
             return sf <= 0f ? 1f : sf;
         }

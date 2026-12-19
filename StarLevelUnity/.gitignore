@@ -84,3 +84,8 @@ crashlytics-build.properties
 
 # AssetBundles (manual copy these)
 /[Aa]ssetBundles*
+
+# Paid Asset Store content (dont distribute!)
+/[Aa]ssets/UltimateVFX/
+/[Aa]ssets/UltimateVFX.meta
+/[Aa]ssets/Textures/haze_trail.png*

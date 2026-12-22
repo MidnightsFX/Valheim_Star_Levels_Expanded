@@ -192,6 +192,7 @@ namespace StarLevelSystem.modules.Loot {
                 int char_level = character.GetLevel();
                 // Vanilla's multiplier, as the instructions this replaces compute it.
                 if (VanillaLoot) { return Mathf.Max(1, (int)Mathf.Pow(2f, char_level - 1)); }
+                char_level = LootStyles.LootScalingLevel(character, char_level);
                 LootStyles.SelectCharacterLootSettings(character, out DistanceLootModifier distance_bonus);
 
                 if (LootStyles.SelectedLootFactor == LootFactorType.ChancePerLevel) {

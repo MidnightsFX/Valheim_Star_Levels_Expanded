@@ -29,6 +29,7 @@ namespace StarLevelSystem
     [BepInDependency("asharppen.valheim.drop_that", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency("org.bepinex.plugins.valheim_plus", BepInDependency.DependencyFlags.SoftDependency)]
     [BepInDependency(ExpandWorldDataBiomes.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
+    [BepInDependency(VNEICompat.PluginGuid, BepInDependency.DependencyFlags.SoftDependency)]
     internal class StarLevelSystem : BaseUnityPlugin
     {
         public const string PluginGUID = "MidnightsFX.StarLevelSystem";

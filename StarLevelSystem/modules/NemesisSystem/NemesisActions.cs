@@ -86,32 +86,9 @@ namespace StarLevelSystem.modules.NemesisSystem {
                     continue;
                 }
 
-                if (entry.Value.RequiredGlobalKeys != null && entry.Value.RequiredGlobalKeys.Count > 0 && entry.Value.RequiredGlobalKeys.Any(key => ZoneSystem.instance.GetGlobalKey(key) == false)) {
-                    bool hasAllRequired = true;
-                    foreach(string key in entry.Value.RequiredGlobalKeys) {
-                        if (ZoneSystem.instance.GetGlobalKey(key) == false) {
-                            hasAllRequired = false;
-                            Logger.LogNemesis($"{entry.Key} skipped due to server missing a required global key ({key}) in {string.Join(", ", entry.Value.RequiredGlobalKeys)}");
-                            break;
-                        }
-                    }
-                    if (hasAllRequired == false) {
-                        continue;
-                    }
-                }
-
-                if (entry.Value.NotRequiredGlobalKeys != null && entry.Value.NotRequiredGlobalKeys.Count > 0 && entry.Value.NotRequiredGlobalKeys.Any(key => ZoneSystem.instance.GetGlobalKey(key) == true)) {
-                    bool hasNoAvoidedKeys = true;
-                    foreach(string key in entry.Value.NotRequiredGlobalKeys) {
-                        if (ZoneSystem.instance.GetGlobalKey(key) == true) {
-                            hasNoAvoidedKeys = false;
-                            Logger.LogNemesis($"{entry.Key} skipped due to server having an unwanted global key ({key}) in {string.Join(", ", entry.Value.NotRequiredGlobalKeys)}");
-                            break;
-                        }
-                    }
-                    if (hasNoAvoidedKeys == false) {
-                        continue;
-                    }
+                if (SLSExtensions.GlobalKeysAllow(entry.Value.RequiredGlobalKeys, entry.Value.NotRequiredGlobalKeys, out string keyReason) == false) {
+                    Logger.LogNemesis($"{entry.Key} skipped: {keyReason}.");
+                    continue;
                 }
 
                 if (entry.Value.RequiredPrivateKeys != null && entry.Value.RequiredPrivateKeys.Count > 0 && entry.Value.RequiredPrivateKeys.Any(key => playerPrivateKeys.Contains(key) == false)) {
@@ -172,7 +149,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 }
 
                 string spawnedDetails = "";
-                List<NemesisSpawn> NemesisCreatureSpawns = entry.Value.SpawnConfig;
+                List<NemesisSpawn> NemesisCreatureSpawns = null;
                 // Minibosses do not have a spawn config by default
                 if (entry.Value.Action == NemesisAction.SpawnMiniboss) {
                     // Selects a biome appropriate miniboss.
@@ -204,11 +181,15 @@ namespace StarLevelSystem.modules.NemesisSystem {
                         // A host owns the file, so persist the removal as a dedicated server does in ApplyNemesisBossRemove.
                         // That also moves the config sync off the text this list was loaded from, which still names the boss.
                         if (ZNet.instance != null && ZNet.instance.IsServer()) {
-                            YamlConfigManager.WriteCurrentToDisk(YamlConfigManager.NemesisSettings);
+                            YamlConfigManager.WriteCurrentToDiskLater(YamlConfigManager.NemesisSettings);
                         }
                     } else {
                         continue;
                     }
+                } else {
+                    NemesisCreatureSpawns = entry.Value.SpawnConfig?.Where(NemesisMiniBossManager.SpawnAllowed).ToList();
+                    // Nothing to spawn, so no cooldown or score is spent on it.
+                    if (NemesisCreatureSpawns == null || NemesisCreatureSpawns.Count == 0) { continue; }
                 }
 
                 foreach(NemesisSpawn spawn in NemesisCreatureSpawns) {

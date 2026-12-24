@@ -1,8 +1,6 @@
 using HarmonyLib;
 using Jotunn.Entities;
 using Jotunn.Managers;
-using Mono.Security.Authenticode;
-using PlayFab.ClientModels;
 using Splatform;
 using StarLevelSystem.common;
 using StarLevelSystem.Data;
@@ -11,6 +9,7 @@ using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 using static Heightmap;
@@ -221,6 +220,29 @@ namespace StarLevelSystem.modules.Raids
                 PrefabManager.Instance.RegisterToZNetScene(RaidRunnerGO);
             }
             Logger.LogRaid($"RaidRunner prefab registered to ZNetScene: {ZNetScene.instance.HasPrefab(hash)}");
+            WarmRaidSerializer();
+        }
+
+        private static bool raidSerializerWarm;
+
+        // BinaryFormatter takes tens of milliseconds over a raid's types the first time it meets them in a session. Paid here,
+        // while the world loads, or the first raid stutters as it starts.
+        private static void WarmRaidSerializer() {
+            if (raidSerializerWarm) { return; }
+            raidSerializerWarm = true;
+            RaidDefinition raid = RaidsData.RaidsByName?.Values.FirstOrDefault(r => r?.Spawns?.Count > 0);
+            if (raid == null) { return; }
+            // A failure would otherwise come out of ZNetScene.Awake and stop the world loading.
+            try {
+                using MemoryStream stream = new MemoryStream();
+                binFormatter.Serialize(stream, raid);
+                binFormatter.Serialize(stream, new List<RaidMonitor>() { new RaidMonitor() { RaidSpawnDef = raid.Spawns[0] } });
+                stream.Position = 0;
+                binFormatter.Deserialize(stream);
+                binFormatter.Deserialize(stream);
+            } catch (Exception e) {
+                Logger.LogWarning($"Raid '{raid.Name}' cannot be serialized: {e.Message}");
+            }
         }
 
         internal static void StartRaidRunner(RaidDefinition targetRaid, Vector3 pos) {
@@ -979,39 +1001,9 @@ namespace StarLevelSystem.modules.Raids
                     Logger.LogRaid($"Player is not in base, skipping selection of Raid: {raid.Name}");
                     continue;
                 }
-                // Required Global Key Check
-                //Logger.LogDebug($"Checking for global key requirements");
-                if (raid.Activation.RequiredGlobalKeys != null) {
-                    bool hasRequiredGlobalKeys = true;
-                    if (ZoneSystem.instance == null) continue;
-                    List<string> currentGlobalKeys = ZoneSystem.instance.GetGlobalKeys();
-                    foreach (string gkey in raid.Activation.RequiredGlobalKeys) {
-                        if (currentGlobalKeys.Contains(gkey) == false) {
-                            hasRequiredGlobalKeys = false;
-                            break;
-                        }
-                    }
-                    if (hasRequiredGlobalKeys == false) {
-                        Logger.LogRaid($"Server does not have a required global key [{string.Join(",", raid.Activation.RequiredGlobalKeys)}], skipping Raid: {raid.Name}");
-                        continue;
-                    }
-                }
-
-                // Global key Anti-key check
-                if (raid.Activation.NotRequiredGlobalKeys != null) {
-                    bool hasAnAntiKey = false;
-                    if (ZoneSystem.instance == null) continue;
-                    List<string> currentGlobalKeys = ZoneSystem.instance.GetGlobalKeys();
-                    foreach (string gkey in raid.Activation.NotRequiredGlobalKeys) {
-                        if (currentGlobalKeys.Contains(gkey)) {
-                            hasAnAntiKey = true;
-                            break;
-                        }
-                    }
-                    if (hasAnAntiKey == true) {
-                        Logger.LogRaid($"Server has a key that must be missing [{string.Join(",", raid.Activation.NotRequiredGlobalKeys)}], skipping Raid: {raid.Name}");
-                        continue;
-                    }
+                if (SLSExtensions.GlobalKeysAllow(raid.Activation.RequiredGlobalKeys, raid.Activation.NotRequiredGlobalKeys, out string keyReason) == false) {
+                    Logger.LogRaid($"Skipping Raid {raid.Name}: {keyReason}.");
+                    continue;
                 }
 
                 //Logger.LogDebug($"Finding Player Raid Data");

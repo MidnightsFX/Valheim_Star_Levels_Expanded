@@ -5,7 +5,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
 
@@ -47,15 +46,36 @@ namespace StarLevelSystem.modules.NemesisSystem {
             return sb.ToString();
         }
 
+        // Whether the world's global keys let any miniboss be picked for this biome (MinibossKeysByBiome). The only gate that
+        // reaches minibosses made from player killers, which are written to the pool with no keys of their own.
+        private static bool BiomeAllowed(Heightmap.Biome biome) {
+            Dictionary<Heightmap.Biome, NemesisKeyRequirements> byBiome = NemesisSystemData.SLE_Nemesis_Settings.MinibossKeysByBiome;
+            if (byBiome == null) { return true; }
+            if (BiomeRegistry.TryGetEntry(byBiome, biome, out NemesisKeyRequirements keys) == false) { byBiome.TryGetValue(Heightmap.Biome.All, out keys); }
+            if (keys == null) { return true; }
+            if (SLSExtensions.GlobalKeysAllow(keys.RequiredGlobalKeys, keys.NotRequiredGlobalKeys, out string reason)) { return true; }
+            Logger.LogNemesis($"No miniboss can be picked for {biome}: {reason}.");
+            return false;
+        }
+
+        // Whether the global keys on a spawn itself let it be used.
+        internal static bool SpawnAllowed(NemesisSpawn spawn) {
+            if (spawn == null || SLSExtensions.GlobalKeysAllow(spawn.RequiredGlobalKeys, spawn.NotRequiredGlobalKeys, out string reason)) { return true; }
+            Logger.LogNemesis($"{spawn.Prefab} {spawn.CustomName} skipped: {reason}.");
+            return false;
+        }
+
         public static DataObjects.NemesisMiniboss RandomlySelectAppropriateMiniboss(Vector3 pos) {
             Heightmap.Biome targetBiome = BiomeLookup.AtPosition(pos);
             return RandomlySelectAppropriateMiniboss(targetBiome);
         }
 
         public static DataObjects.NemesisMiniboss RandomlySelectAppropriateMiniboss(Heightmap.Biome targetBiome, bool waterOnly = false) {
+            if (BiomeAllowed(targetBiome) == false) { return null; }
             foreach(DataObjects.NemesisMiniboss miniboss in SLSExtensions.ShuffleList(NemesisSystemData.SLE_Nemesis_Settings.AvailableMiniBosses)) {
                 if (BiomeRegistry.Matches(miniboss.Biome, targetBiome) == false) { continue; }
                 if (waterOnly && LivesInWater(miniboss.BossSpawn?.Prefab) == false) { continue; }
+                if (SpawnAllowed(miniboss.BossSpawn) == false) { continue; }
 
                 return miniboss;
             }
@@ -102,6 +122,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
         // Fabricate a fresh miniboss for a biome from the RemoteSpawning.BossCandidatesByBiome templates.
         // Used by the remote spawn system when the AvailableMiniBosses pool has no biome-appropriate entry.
         public static NemesisMiniboss GenerateMinibossForBiome(Heightmap.Biome biome, bool waterOnly = false) {
+            if (BiomeAllowed(biome) == false) { return null; }
             RemoteNemesisSpawnSettings settings = NemesisSystemData.SLE_Nemesis_Settings.RemoteSpawning;
             if (settings == null
                 || BiomeRegistry.TryGetEntry(settings.BossCandidatesByBiome, biome, out List<NemesisSpawn> candidates) == false
@@ -111,7 +132,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
 
             NemesisSpawn selected = WeightedSelectCandidate(candidates, waterOnly);
             if (selected == null) {
-                Logger.LogNemesis($"No valid remote boss candidate for biome {biome} (missing prefabs?).");
+                Logger.LogNemesis($"No valid remote boss candidate for biome {biome} (missing prefabs, or every candidate is held back by its global keys).");
                 return null;
             }
 
@@ -131,11 +152,13 @@ namespace StarLevelSystem.modules.NemesisSystem {
             };
         }
 
-        // Weighted pick among the biome's boss archetypes, considering only those whose prefab is loaded.
+        // Weighted pick among the biome's boss archetypes, considering only those whose prefab is loaded and whose global
+        // keys are met.
         private static NemesisSpawn WeightedSelectCandidate(List<NemesisSpawn> candidates, bool waterOnly) {
             List<NemesisSpawn> valid = candidates
                 .Where(c => c != null && string.IsNullOrEmpty(c.Prefab) == false && PrefabLookup.FindOrWarn(c.Prefab, "a Nemesis boss candidate") != null)
                 .Where(c => waterOnly == false || LivesInWater(c.Prefab))
+                .Where(SpawnAllowed)
                 .ToList();
             if (valid.Count == 0) { return null; }
 

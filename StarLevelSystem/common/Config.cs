@@ -844,9 +844,7 @@ namespace StarLevelSystem.common {
             // into the pool and the file.
             if (DataObjects.TryDeserialize(yaml, "Nemesis miniboss", out NemesisMiniboss nemesisBoss) == false) { return; }
             NemesisSystemData.SLE_Nemesis_Settings.AvailableMiniBosses.Add(nemesisBoss);
-            // Through the config manager: a bare File.WriteAllText dropped the documented header and left
-            // the watcher stamp stale, so the change reached peers only by accident on the next poll.
-            YamlConfigManager.WriteCurrentToDisk(YamlConfigManager.NemesisSettings);
+            YamlConfigManager.WriteCurrentToDiskLater(YamlConfigManager.NemesisSettings);
             if (ZNet.instance == null) { return; }
             // Send the update to all of the other clients via the correct nemesis-add channel
             // (OnClientReceiveMiniBossAdd), not the private-keys RPC.
@@ -865,9 +863,7 @@ namespace StarLevelSystem.common {
             int idx = FindMinibossIndex(yaml);
             if (idx >= 0) {
                 NemesisSystemData.SLE_Nemesis_Settings.AvailableMiniBosses.RemoveAt(idx);
-                // Through the config manager: a bare File.WriteAllText dropped the documented header and left
-            // the watcher stamp stale, so the change reached peers only by accident on the next poll.
-            YamlConfigManager.WriteCurrentToDisk(YamlConfigManager.NemesisSettings);
+                YamlConfigManager.WriteCurrentToDiskLater(YamlConfigManager.NemesisSettings);
             }
             if (ZNet.instance == null) { return; }
             // Forward the removal to peers even if we had already removed it locally, so their pools converge.

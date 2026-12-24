@@ -695,6 +695,17 @@ namespace StarLevelSystem.common {
 # named miniboss added to the pool; NemesisMinionTemplatesByBiome defines the
 # escorts spawned with a miniboss, per biome.
 #
+# --- Global key gates ---
+# MinibossKeysByBiome holds back a biome's minibosses by world progress, both remote ones
+# and those of SpawnMiniboss ops, player-made ones included. All covers every biome
+# without its own entry. A boss in BossCandidatesByBiome, the BossSpawn of a pool entry
+# and an op's SpawnConfig entries take the same two lists for themselves alone.
+#
+#   MinibossKeysByBiome:
+#     Plains:
+#       RequiredGlobalKeys: [ defeated_dragon ]         # all of these must be set
+#       NotRequiredGlobalKeys: [ defeated_goblinking ]  # and none of these
+#
 # --- RemoteSpawning ---
 # Server-driven ambient minibosses placed around the world (also gated by the
 # EnableNemesisRemoteSpawning setting in the main .cfg):

@@ -8,8 +8,6 @@ using StarLevelSystem.modules.LevelSystem;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using UnityEngine;
 using static StarLevelSystem.common.DataObjects;
 
@@ -114,6 +112,10 @@ namespace StarLevelSystem.modules.Raids {
         // RaidControl.RaidAreaRadius.
         internal float AreaRadius => areaRadiusCache;
         private List<RaidMonitor> RaidSpawners = new List<RaidMonitor>();
+        // Creatures of this raid still waiting in PacedSpawns, and whether any have been created since the spawner list
+        // was last written to the ZDO.
+        private int pendingSpawns;
+        private bool spawnsUnsaved;
         // The environment name this runner last wrote into EnvMan.m_forceEnv, so teardown can release the
         // override without stomping one another system has taken over since. Null when we hold no override.
         private string forcedEnvName;
@@ -293,52 +295,13 @@ namespace StarLevelSystem.modules.Raids {
                         // LevelMax 0 means the entry sets no cap of its own: MaxLevel from the main .cfg applies (stars + 1).
                         int raidLevelCap = rmonitor.RaidSpawnDef.LevelMax > 0 ? rmonitor.RaidSpawnDef.LevelMax : ValConfig.MaxLevel.Value + 1;
 
-                        int spawns = 0;
-                        while(spawns < rmonitor.RaidSpawnDef.SpawnGroupSize) {
-                            int level = 0;
-                            if (rmonitor.RaidSpawnDef.UseRaidLevelSystem) {
-                                level = LevelSelection.DetermineLevelRollResult(UnityEngine.Random.Range(0f, 100f), raidLevelCap, levelupChance, levelupDistanceBonus, 1, LevelGeneratorResolver.NightFactor(generatorNight));
-                                // LevelMin is a floor on the roll, under the cap.
-                                level = Mathf.Min(Mathf.Max(level, rmonitor.RaidSpawnDef.LevelMin), raidLevelCap);
-                                Logger.LogRaid($"Spawning {rmonitor.RaidSpawnDef.PrefabName} at {selectedSpawn} level {level}");
-                            } else {
-                                Logger.LogRaid($"Spawning {rmonitor.RaidSpawnDef.PrefabName} at {selectedSpawn}");
-                            }
-                            // Yaw only, as vanilla spawners do. Random.rotation also rolls pitch and roll, and physics never
-                            // rights a character (its body's rotation is frozen): Character.UpdateRotation scales its turn
-                            // rate by the remaining yaw error, so a tipped creature only straightens while it is turning.
-                            Quaternion spawnRotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
-                            GameObject spawnedCreature = GameObject.Instantiate(creaturePrefab, selectedSpawn, spawnRotation);
-                            spawns += 1;
-
-                            // Not every configured prefab is a creature -- army_charred_spawners spawns
-                            // Spawner_CharredStone, a destructible obelisk with no MonsterAI and no Character.
-                            // Unguarded, that threw mid-Update and left the raid half-started. Mirrors the
-                            // log-and-skip shape in NemesisRemoteSpawnControl.
-                            MonsterAI mAI = spawnedCreature.GetComponent<MonsterAI>();
-                            if (mAI != null) {
-                                mAI.SetEventCreature(true);
-                                CreatureSetupControl.ApplySpawnAI(mAI, rmonitor.RaidSpawnDef.CreatureAI);
-                            }
-
-                            Character chara = spawnedCreature.GetComponent<Character>();
-                            if (chara != null) {
-                                if (rmonitor.RaidSpawnDef.Faction != Character.Faction.TrainingDummy) {
-                                    chara.m_faction = rmonitor.RaidSpawnDef.Faction;
-                                }
-                                // Stored ahead of setup, which is what sets the modifiers up and so reads these.
-                                CreatureModifierOverrides.Set(chara, rmonitor.RaidSpawnDef.ModifierOverrides);
-                                CreatureSetupControl.CreatureSpawnerSetup(chara, level, false, requiredModifiers: rmonitor.RaidSpawnDef.RequiredModifiers, notAllowedModifiers: rmonitor.RaidSpawnDef.ModifiersNotAllowed);
-                            }
-
-                            // Still track non-creature spawns so MaxSpawned and the wind-down cleanup cover them.
-                            ZNetView spawnedView = spawnedCreature.GetComponent<ZNetView>();
-                            if (spawnedView == null || spawnedView.IsValid() == false) {
-                                Logger.LogWarning($"Raid spawn '{rmonitor.RaidSpawnDef.PrefabName}' has no valid ZNetView and cannot be tracked by the raid.");
-                                continue;
-                            }
-                            connectedSpawns.Add(spawnedView.GetZDO().m_uid);
-                            rmonitor.StoreZDOIDS(connectedSpawns);
+                        rmonitor.StoreZDOIDS(connectedSpawns);
+                        for (int i = 0; i < rmonitor.RaidSpawnDef.SpawnGroupSize; i++) {
+                            pendingSpawns++;
+                            PacedSpawns.Enqueue(() => {
+                                pendingSpawns--;
+                                SpawnRaidCreature(rmonitor, creaturePrefab, selectedSpawn, levelupChance, levelupDistanceBonus, generatorNight, raidLevelCap);
+                            });
                         }
                     }
                 }
@@ -346,7 +309,8 @@ namespace StarLevelSystem.modules.Raids {
                 // Persist per-spawner state mutations (NextSpawn, TriggerCount, tracked ZDOIDs) so they
                 // survive owner-handoff - but only when something actually changed. An unconditional Set
                 // here rewrote and re-replicated the whole spawner list to every peer on every owner frame.
-                if (spawnersDirty) { ActiveRaidSpawns.Set(RaidSpawners); }
+                // The creatures of a group arrive over several frames, so theirs waits for the last of them.
+                if (spawnersDirty || (spawnsUnsaved && pendingSpawns == 0)) { SaveSpawners(); }
 
                 // Raid is over (or waiting on defeat)
                 if (spawnWindowClosed) {
@@ -386,6 +350,60 @@ namespace StarLevelSystem.modules.Raids {
             foreach(Player player in SLSExtensions.GetPlayersInRange(this.transform.position, AreaRadius * 1.5f)) {
                 player.ShowTutorial("randomevent", false);
             }
+        }
+
+        private void SaveSpawners() {
+            spawnsUnsaved = false;
+            ActiveRaidSpawns.Set(RaidSpawners);
+        }
+
+        // Runs from PacedSpawns, some frames after the group came due: by then the raid can have ended, or the runner
+        // been unloaded or handed to another machine, and only its owner may add to it.
+        private void SpawnRaidCreature(RaidMonitor rmonitor, GameObject creaturePrefab, Vector3 position, SortedDictionary<int, float> levelupChance, SortedDictionary<int, float> levelupDistanceBonus, float generatorNight, int levelCap) {
+            if (this == null || Znet == null || Znet.IsValid() == false || Znet.IsOwner() == false) { return; }
+
+            RaidSpawnEntry spawn = rmonitor.RaidSpawnDef;
+            int level = 0;
+            if (spawn.UseRaidLevelSystem) {
+                level = LevelSelection.DetermineLevelRollResult(UnityEngine.Random.Range(0f, 100f), levelCap, levelupChance, levelupDistanceBonus, 1, LevelGeneratorResolver.NightFactor(generatorNight));
+                // LevelMin is a floor on the roll, under the cap.
+                level = Mathf.Min(Mathf.Max(level, spawn.LevelMin), levelCap);
+                Logger.LogRaid($"Spawning {spawn.PrefabName} at {position} level {level}");
+            } else {
+                Logger.LogRaid($"Spawning {spawn.PrefabName} at {position}");
+            }
+            // Yaw only, as vanilla spawners do. Random.rotation also rolls pitch and roll, and physics never
+            // rights a character (its body's rotation is frozen): Character.UpdateRotation scales its turn
+            // rate by the remaining yaw error, so a tipped creature only straightens while it is turning.
+            Quaternion rotation = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
+            GameObject spawnedCreature = GameObject.Instantiate(creaturePrefab, position, rotation);
+
+            // Not every configured prefab is a creature: army_charred_spawners spawns Spawner_CharredStone, a
+            // destructible obelisk with no MonsterAI and no Character.
+            MonsterAI mAI = spawnedCreature.GetComponent<MonsterAI>();
+            if (mAI != null) {
+                mAI.SetEventCreature(true);
+                CreatureSetupControl.ApplySpawnAI(mAI, spawn.CreatureAI);
+            }
+
+            Character chara = spawnedCreature.GetComponent<Character>();
+            if (chara != null) {
+                if (spawn.Faction != Character.Faction.TrainingDummy) {
+                    chara.m_faction = spawn.Faction;
+                }
+                // Stored ahead of setup, which is what sets the modifiers up and so reads these.
+                CreatureModifierOverrides.Set(chara, spawn.ModifierOverrides);
+                CreatureSetupControl.CreatureSpawnerSetup(chara, level, false, requiredModifiers: spawn.RequiredModifiers, notAllowedModifiers: spawn.ModifiersNotAllowed);
+            }
+
+            // Still track non-creature spawns so MaxSpawned and the wind-down cleanup cover them.
+            ZNetView spawnedView = spawnedCreature.GetComponent<ZNetView>();
+            if (spawnedView == null || spawnedView.IsValid() == false) {
+                Logger.LogWarning($"Raid spawn '{spawn.PrefabName}' has no valid ZNetView and cannot be tracked by the raid.");
+                return;
+            }
+            rmonitor.SpawnedCreatures.Add(spawnedView.GetZDO().m_uid.ToString());
+            spawnsUnsaved = true;
         }
 
         // Runs however the runner goes away: EndRaid here, another machine ending the raid (ZNetScene.OnZDODestroyed),
@@ -470,7 +488,7 @@ namespace StarLevelSystem.modules.Raids {
             // Once a second: the alive check re-parses every tracked ZDOID from its string form.
             if (Time.time < nextDefeatCheck) { return false; }
             nextDefeatCheck = Time.time + 1f;
-            if (CountTrackedCreaturesAlive() == 0) {
+            if (pendingSpawns == 0 && CountTrackedCreaturesAlive() == 0) {
                 Logger.LogRaid($"{raid.Name} creatures have all been defeated.");
                 return true;
             }
@@ -547,7 +565,7 @@ namespace StarLevelSystem.modules.Raids {
                 }
                 remaining += stillAlive.Count;
             }
-            if (pruned) { ActiveRaidSpawns.Set(RaidSpawners); }
+            if (pruned) { SaveSpawners(); }
 
             if (remaining == 0) {
                 // Everything wandered off and despawned on its own; nothing left to clean up.
@@ -575,6 +593,7 @@ namespace StarLevelSystem.modules.Raids {
         private void ForceDestroyTrackedCreatures() {
             // Skip if the network is shutting down.
             if (ZDOMan.instance == null || ZNetScene.instance == null) { return; }
+            if (spawnsUnsaved && Znet != null && Znet.IsValid() && Znet.IsOwner()) { SaveSpawners(); }
             List<RaidMonitor> spawnersToClean = (ActiveRaidSpawns != null && ActiveRaidSpawns.IsHostValid())
                 ? ActiveRaidSpawns.Get()
                 : RaidSpawners;

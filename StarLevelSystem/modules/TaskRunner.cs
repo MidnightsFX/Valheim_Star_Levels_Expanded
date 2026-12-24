@@ -34,6 +34,10 @@ namespace StarLevelSystem.modules {
     internal class Orchestrator : MonoBehaviour {
         internal static bool PhysicsSyncRequested = false;
 
+        private void Update() {
+            PacedSpawns.RunFrame();
+        }
+
         private void LateUpdate() {
             if (PhysicsSyncRequested == false) { return; }
             PhysicsSyncRequested = false;

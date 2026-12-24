@@ -3,6 +3,8 @@
  ```
 - The quick configure window, its prompts and its tooltips now follow the game's GUI scale, so they are no longer tiny on high resolution screens
 - Fire, frost and lightning creatures have new visual effects that are easier to tell apart
+- Nemesis bosses can be held back until the world has, or has not, reached certain progress
+- Fixes stutters when raids start and when Nemesis bosses and their groups appear
 ```
 
 **1.37.1**

@@ -136,6 +136,8 @@ namespace StarLevelSystem.modules.NemesisSystem {
             bool success = false;
             Vector3 point = Vector3.zero;
             yield return NemesisRemoteSpawnControl.ScoutBiomeLocation(biome, (ok, p) => { success = ok; point = p; });
+            // Not in the same frame as the terrain the scout just built.
+            yield return null;
             if (reserved) { pendingScouts[biome] = Mathf.Max(0, PendingIn(biome) - 1); }
 
             if (success) {

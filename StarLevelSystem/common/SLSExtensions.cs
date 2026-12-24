@@ -458,6 +458,36 @@ namespace StarLevelSystem.common
             return zdo.GetPosition();
         }
 
+        // Whether the world has every required global key and none of the blocked ones; reason names the key that says no.
+        // A key is matched by name whatever its case, or as the whole line for one that carries a value ("playerdamage 50").
+        // Works on clients too, which the server sends every global key.
+        internal static bool GlobalKeysAllow(List<string> required, List<string> blocked, out string reason) {
+            reason = null;
+            bool anyRequired = required != null && required.Count > 0;
+            bool anyBlocked = blocked != null && blocked.Count > 0;
+            if (anyRequired == false && anyBlocked == false) { return true; }
+            ZoneSystem zones = ZoneSystem.instance;
+            if (zones == null) {
+                reason = "the world is not loaded";
+                return false;
+            }
+            string missing = anyRequired ? required.Find(key => HasGlobalKey(zones, key) == false) : null;
+            if (missing != null) {
+                reason = $"the world is missing the required global key {missing}";
+                return false;
+            }
+            string present = anyBlocked ? blocked.Find(key => HasGlobalKey(zones, key)) : null;
+            if (present != null) {
+                reason = $"the world has the global key {present}";
+                return false;
+            }
+            return true;
+        }
+
+        private static bool HasGlobalKey(ZoneSystem zones, string key) {
+            return string.IsNullOrEmpty(key) == false && (zones.GetGlobalKey(key) || zones.GetGlobalKeyExact(key));
+        }
+
         public static List<string> GetPrivateKeysSanitize(this Player player) {
             List<string> keys = player.GetUniqueKeys();
             keys = keys.Where(x => string.IsNullOrEmpty(x) == false).ToList();

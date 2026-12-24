@@ -273,27 +273,40 @@ namespace StarLevelSystem.modules.NemesisSystem {
             while (tries < MaxScoutTries) {
                 tries++;
 
-                // Yield periodically to avoid stalling the main thread while we force-load zones.
+                // Yield periodically to avoid stalling the main thread.
                 if (tries % 5 == 0) { yield return new WaitForSeconds(0.1f); }
 
                 if (TrySelectGridPoint(biome, minDistance, maxDistance, out Vector3 candidate) == false) {
                     candidate = SelectWorldPoint(minDistance, maxDistance);
                 }
+                if (WorldGenerationAllows(candidate, biome) == false) { continue; }
 
-                // Force the target zone to generate so ground data is available server-side.
+                // The checks below need the zone's terrain. SpawnZone builds it without registering it with ZoneSystem, so
+                // nothing else would ever remove it, and in a zone already loaded it would be a second terrain on the first.
                 Vector2s zoneId = ZoneSystem.GetZone(candidate);
+                GameObject zoneRoot = null;
                 int zoneWait = 0;
-                while (!ZoneSystem.instance.SpawnZone(zoneId, ZoneSystem.SpawnMode.Client, out _)) {
+                while (ZoneSystem.instance.m_zones.ContainsKey(zoneId) == false
+                    && ZoneSystem.instance.SpawnZone(zoneId, ZoneSystem.SpawnMode.Client, out zoneRoot) == false) {
                     zoneWait++;
                     if (zoneWait > 30) { break; }
                     yield return new WaitForEndOfFrame();
                 }
 
-                if (IsSpawnLocationValid(candidate, biome, out Vector3 groundPoint)) {
+                bool valid;
+                Vector3 groundPoint;
+                try {
+                    valid = IsSpawnLocationValid(candidate, biome, out groundPoint);
+                } finally {
+                    if (zoneRoot != null) { UnityEngine.Object.Destroy(zoneRoot); }
+                }
+                if (valid) {
                     Logger.LogNemesis($"[NemesisRemote] scout: found valid {biome} location at {groundPoint} after {tries} tries.");
                     onComplete?.Invoke(true, groundPoint);
                     yield break;
                 }
+                // Building a zone's terrain takes several milliseconds, so never two in one frame.
+                yield return null;
             }
 
             Logger.LogNemesis($"[NemesisRemote] scout: exhausted {MaxScoutTries} tries for biome {biome}, no valid location found.");
@@ -349,6 +362,23 @@ namespace StarLevelSystem.modules.NemesisSystem {
 
         // Vanilla serpents only need 5 m of water. A boss group asks for more, so it is not put in the shallows by a shore.
         private const float MinOceanDepth = 10f;
+        private const float MinLandHeight = 27f;
+
+        // How far world generation's height may sit on the wrong side of a limit before the point is ruled out on it alone:
+        // the terrain itself is interpolated and can have been dug or raised.
+        private const float GeneratedHeightMargin = 2f;
+
+        // Rules out a point world generation already shows to be the wrong biome, under water or too shallow, before any
+        // terrain is built for it. IsSpawnLocationValid still has the final say.
+        private static bool WorldGenerationAllows(Vector3 point, Heightmap.Biome targetBiome) {
+            if (WorldGenerator.instance == null) { return true; }
+            if (BiomeLookup.World(point) != targetBiome) { return false; }
+            float height = WorldGenerator.instance.GetHeight(point.x, point.z);
+            if (BiomeRegistry.TerrainOf(targetBiome) == Heightmap.Biome.Ocean) {
+                return ZoneSystem.instance.m_waterLevel - height >= MinOceanDepth - GeneratedHeightMargin;
+            }
+            return height >= MinLandHeight - GeneratedHeightMargin;
+        }
 
         // Combines EpicLoot's biome/water/base/ward checks with SLS's FindFloor object-overlap and lava checks.
         private static bool IsSpawnLocationValid(Vector3 location, Heightmap.Biome targetBiome, out Vector3 groundPoint) {
@@ -373,7 +403,7 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 if (waterLevel - location.y < MinOceanDepth) { return false; }
             } else {
                 if (waterLevel > location.y + 2f) { return false; }
-                if (location.y < 27f) { return false; }
+                if (location.y < MinLandHeight) { return false; }
             }
 
             // Avoid lava in the Ashlands.
@@ -401,13 +431,6 @@ namespace StarLevelSystem.modules.NemesisSystem {
             Quaternion rot = Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f);
             Logger.LogNemesis($"[NemesisRemote] SpawnMinibossGroup at {point} biome={biome} boss='{boss.BossSpawn?.Prefab}' minions={boss.Minions?.Count ?? 0} biomeLoot={(biomeLoot?.Count ?? 0)}");
 
-            // Minions keep their own drops. They used to be given the boss's table as well, so a group of up to four
-            // stacks of a dozen or more paid it out once per minion: thousands of coins where the boss alone drops hundreds.
-            if (boss.Minions != null) {
-                foreach (NemesisSpawn minion in boss.Minions) {
-                    SpawnNemesisSpawn(minion, point, rot, extraLevelBonus, null, null);
-                }
-            }
             if (boss.BossSpawn != null) {
                 // The boss hunts the nearest player like its minions do (their NemesisSpawns default to HuntPlayer,
                 // while the shipped boss candidates say Alerted, which only ever had the boss stand and wait).
@@ -415,9 +438,17 @@ namespace StarLevelSystem.modules.NemesisSystem {
                 AI? bossAI = (remote == null || remote.BossesHuntPlayers) ? AI.HuntPlayer : (AI?)null;
                 SpawnNemesisSpawn(boss.BossSpawn, point, rot, extraLevelBonus, biomeLoot, pinId, bossAI);
             }
+            // Minions keep their own drops. They used to be given the boss's table as well, so a group of up to four
+            // stacks of a dozen or more paid it out once per minion: thousands of coins where the boss alone drops hundreds.
+            if (boss.Minions != null) {
+                foreach (NemesisSpawn minion in boss.Minions) {
+                    SpawnNemesisSpawn(minion, point, rot, extraLevelBonus, null, null);
+                }
+            }
         }
 
-        // Instantiate and fully set up one NemesisSpawn group (extracted from NemesisActions.NemesisRandomSpawner).
+        // Spawn one NemesisSpawn group. A boss is created before this returns, so what called for it (a placeholder about to
+        // delete itself) can rely on it being in the world; everything else is spread over the next frames.
         // creatureAIOverride replaces the spawn's own CreatureAI when given.
         internal static void SpawnNemesisSpawn(NemesisSpawn spawn, Vector3 basePoint, Quaternion rot, int levelBonus, List<ExtendedCharacterDrop> extraBiomeLoot, string pinId, AI? creatureAIOverride = null) {
             if (spawn == null || string.IsNullOrEmpty(spawn.Prefab)) { return; }
@@ -426,83 +457,90 @@ namespace StarLevelSystem.modules.NemesisSystem {
             if (go == null) { return; }
             var offset = UnityEngine.Random.insideUnitCircle * 0.8f;
             Vector3 determinedSpawn = basePoint + new Vector3(offset.x, 0, offset.y);
-            int count = 0;
-            while (count < spawn.SpawnGroupSize) {
-                count++;
-                GameObject cgo = GameObject.Instantiate(go, determinedSpawn, rot);
-                Character spawnChara = cgo.GetComponent<Character>();
-                if (spawnChara == null) { Logger.LogWarning($"[NemesisRemote] spawn '{spawn.Prefab}' has no Character component, skipping."); continue; }
-                Logger.LogNemesis($"[NemesisRemote] instantiated '{spawn.Prefab}' (boss={spawn.IsBoss}) at {determinedSpawn}");
-
-                if (spawn.Faction != Character.Faction.TrainingDummy) {
-                    spawnChara.m_faction = spawn.Faction;
-                }
-                if (spawnChara.m_nview != null) {
-                    spawnChara.m_nview.GetZDO().Set(SLS_NEMESIS_SPAWN, true);
-                }
+            for (int i = 0; i < spawn.SpawnGroupSize; i++) {
                 if (spawn.IsBoss) {
-                    spawnChara.m_boss = true;
-                    // Match vanilla bosses: keep the wide boss healthbar up within range even when the boss
-                    // de-alerts (otherwise EnemyHud.TestShow drops it the moment it loses aggro).
-                    spawnChara.m_dontHideBossHud = true;
-                    // Persist boss status so the wide boss healthbar survives reloads / shows on other clients.
-                    if (spawnChara.m_nview != null) {
-                        spawnChara.m_nview.GetZDO().Set(SLS_NEMESIS_BOSS, true);
-                        if (string.IsNullOrEmpty(pinId) == false) {
-                            spawnChara.m_nview.GetZDO().Set(SLS_NEMESIS_PIN, pinId);
-                        }
-                    }
+                    SpawnNemesisCreature(go, spawn, determinedSpawn, rot, levelBonus, extraBiomeLoot, pinId, creatureAIOverride);
+                } else {
+                    PacedSpawns.Enqueue(() => SpawnNemesisCreature(go, spawn, determinedSpawn, rot, levelBonus, extraBiomeLoot, pinId, creatureAIOverride));
                 }
-                if (string.IsNullOrEmpty(spawn.CustomName) == false && spawnChara.m_nview != null) {
-                    spawnChara.m_nview.GetZDO().Set(SLS_NAME, spawn.CustomName);
-                }
+            }
+        }
 
-                MonsterAI spawnAI = cgo.GetComponent<MonsterAI>();
-                if (spawnAI != null) {
-                    CreatureSetupControl.ApplySpawnAI(spawnAI, creatureAIOverride ?? spawn.CreatureAI);
-                    if (spawn.DespawnIfNotAlerted) {
-                        spawnAI.SetEventCreature(true);
-                    }
-                }
+        // Instantiate and fully set up one creature of a NemesisSpawn group.
+        private static void SpawnNemesisCreature(GameObject go, NemesisSpawn spawn, Vector3 determinedSpawn, Quaternion rot, int levelBonus, List<ExtendedCharacterDrop> extraBiomeLoot, string pinId, AI? creatureAIOverride) {
+            GameObject cgo = GameObject.Instantiate(go, determinedSpawn, rot);
+            Character spawnChara = cgo.GetComponent<Character>();
+            if (spawnChara == null) { Logger.LogWarning($"[NemesisRemote] spawn '{spawn.Prefab}' has no Character component, skipping."); return; }
+            Logger.LogNemesis($"[NemesisRemote] instantiated '{spawn.Prefab}' (boss={spawn.IsBoss}) at {determinedSpawn}");
 
-                // Level generators (inline or referenced) roll a level that overrides ForcedLevel when configured.
-                int rolledLevel = LevelGeneratorResolver.RollLevel(spawn.LevelupGenerators, spawn.LevelupGeneratorRefs);
-                int spawnLevelOverride = rolledLevel > 0 ? rolledLevel : spawn.ForcedLevel;
-                CharacterCacheEntry cce = CompositeLazyCache.GetAndSetLocalCache(spawnChara, requiredModifiers: spawn.RequiredModifiers, leveloverride: spawnLevelOverride);
-                // Bounded by the same cap the over-level correction measures this creature against on its next load (m_boss
-                // is already set above for a boss spawn); the bare MaxLevel is a star count and ignores the boss cap.
-                LevelSelection.SelectCreatureBiomeSettings(cgo, out _, out _, out BiomeSpecificSetting spawnBiomeSettings, out Heightmap.Biome spawnBiome);
-                cce.Level = Mathf.Min(levelBonus + cce.Level, LevelSelection.GetMaxCreatureLevel(spawnChara, cce.CreatureSettings, spawnBiomeSettings, spawnBiome));
-                // Merge the spawn's overrides onto the fully-seeded cache dictionaries rather than replacing them,
-                // so partial config (e.g. only BaseHealth) doesn't drop default keys like AttackSpeed/SpeedPerLevel
-                // that other systems index directly.
-                if (spawn.CreaturePerLevelValueModifiers != null) {
-                    foreach (var entry in spawn.CreaturePerLevelValueModifiers) {
-                        cce.CreaturePerLevelValueModifiers[entry.Key] = entry.Value;
+            if (spawn.Faction != Character.Faction.TrainingDummy) {
+                spawnChara.m_faction = spawn.Faction;
+            }
+            if (spawnChara.m_nview != null) {
+                spawnChara.m_nview.GetZDO().Set(SLS_NEMESIS_SPAWN, true);
+            }
+            if (spawn.IsBoss) {
+                spawnChara.m_boss = true;
+                // Match vanilla bosses: keep the wide boss healthbar up within range even when the boss
+                // de-alerts (otherwise EnemyHud.TestShow drops it the moment it loses aggro).
+                spawnChara.m_dontHideBossHud = true;
+                // Persist boss status so the wide boss healthbar survives reloads / shows on other clients.
+                if (spawnChara.m_nview != null) {
+                    spawnChara.m_nview.GetZDO().Set(SLS_NEMESIS_BOSS, true);
+                    if (string.IsNullOrEmpty(pinId) == false) {
+                        spawnChara.m_nview.GetZDO().Set(SLS_NEMESIS_PIN, pinId);
                     }
                 }
-                if (spawn.CreatureBaseValueModifiers != null) {
-                    foreach (var entry in spawn.CreatureBaseValueModifiers) {
-                        cce.CreatureBaseValueModifiers[entry.Key] = entry.Value;
-                    }
-                }
-                // Persist them as well: the cache entry above is session-local and is rebuilt from the biome and
-                // creature settings alone on every reload and ownership handoff, which is what stripped remote
-                // bosses of their extra health and damage after a server restart.
-                CompositeLazyCache.SetStatOverrides(spawnChara, spawn.CreatureBaseValueModifiers, spawn.CreaturePerLevelValueModifiers);
-                // Stored ahead of setup, which is what sets the modifiers up and so reads these.
-                CreatureModifierOverrides.Set(spawnChara, spawn.ModifierOverrides);
-                if (spawn.RequiredModifiers != null && spawn.RequiredModifiers.Count > 0) {
-                    cce.CreatureModifiers = spawn.RequiredModifiers;
-                    CompositeLazyCache.SetCreatureModifiers(spawnChara, spawn.RequiredModifiers);
-                }
-                CreatureSetupControl.CreatureSetup(spawnChara, cce.Level, delay: 0);
+            }
+            if (string.IsNullOrEmpty(spawn.CustomName) == false && spawnChara.m_nview != null) {
+                spawnChara.m_nview.GetZDO().Set(SLS_NAME, spawn.CustomName);
+            }
 
-                // Merge the biome boss loot with any spawn-specific custom loot and persist to the ZDO.
-                List<ExtendedCharacterDrop> mergedLoot = MergeLoot(spawn.CustomLoot, extraBiomeLoot);
-                if (mergedLoot != null && mergedLoot.Count > 0) {
-                    LootSystemData.SetCustomLoot(spawnChara, mergedLoot);
+            MonsterAI spawnAI = cgo.GetComponent<MonsterAI>();
+            if (spawnAI != null) {
+                CreatureSetupControl.ApplySpawnAI(spawnAI, creatureAIOverride ?? spawn.CreatureAI);
+                if (spawn.DespawnIfNotAlerted) {
+                    spawnAI.SetEventCreature(true);
                 }
+            }
+
+            // Level generators (inline or referenced) roll a level that overrides ForcedLevel when configured.
+            int rolledLevel = LevelGeneratorResolver.RollLevel(spawn.LevelupGenerators, spawn.LevelupGeneratorRefs);
+            int spawnLevelOverride = rolledLevel > 0 ? rolledLevel : spawn.ForcedLevel;
+            CharacterCacheEntry cce = CompositeLazyCache.GetAndSetLocalCache(spawnChara, requiredModifiers: spawn.RequiredModifiers, leveloverride: spawnLevelOverride);
+            // Bounded by the same cap the over-level correction measures this creature against on its next load (m_boss
+            // is already set above for a boss spawn); the bare MaxLevel is a star count and ignores the boss cap.
+            LevelSelection.SelectCreatureBiomeSettings(cgo, out _, out _, out BiomeSpecificSetting spawnBiomeSettings, out Heightmap.Biome spawnBiome);
+            cce.Level = Mathf.Min(levelBonus + cce.Level, LevelSelection.GetMaxCreatureLevel(spawnChara, cce.CreatureSettings, spawnBiomeSettings, spawnBiome));
+            // Merge the spawn's overrides onto the fully-seeded cache dictionaries rather than replacing them,
+            // so partial config (e.g. only BaseHealth) doesn't drop default keys like AttackSpeed/SpeedPerLevel
+            // that other systems index directly.
+            if (spawn.CreaturePerLevelValueModifiers != null) {
+                foreach (var entry in spawn.CreaturePerLevelValueModifiers) {
+                    cce.CreaturePerLevelValueModifiers[entry.Key] = entry.Value;
+                }
+            }
+            if (spawn.CreatureBaseValueModifiers != null) {
+                foreach (var entry in spawn.CreatureBaseValueModifiers) {
+                    cce.CreatureBaseValueModifiers[entry.Key] = entry.Value;
+                }
+            }
+            // Persist them as well: the cache entry above is session-local and is rebuilt from the biome and
+            // creature settings alone on every reload and ownership handoff, which is what stripped remote
+            // bosses of their extra health and damage after a server restart.
+            CompositeLazyCache.SetStatOverrides(spawnChara, spawn.CreatureBaseValueModifiers, spawn.CreaturePerLevelValueModifiers);
+            // Stored ahead of setup, which is what sets the modifiers up and so reads these.
+            CreatureModifierOverrides.Set(spawnChara, spawn.ModifierOverrides);
+            if (spawn.RequiredModifiers != null && spawn.RequiredModifiers.Count > 0) {
+                cce.CreatureModifiers = spawn.RequiredModifiers;
+                CompositeLazyCache.SetCreatureModifiers(spawnChara, spawn.RequiredModifiers);
+            }
+            CreatureSetupControl.CreatureSetup(spawnChara, cce.Level, delay: 0);
+
+            // Merge the biome boss loot with any spawn-specific custom loot and persist to the ZDO.
+            List<ExtendedCharacterDrop> mergedLoot = MergeLoot(spawn.CustomLoot, extraBiomeLoot);
+            if (mergedLoot != null && mergedLoot.Count > 0) {
+                LootSystemData.SetCustomLoot(spawnChara, mergedLoot);
             }
         }
 

@@ -1720,6 +1720,9 @@ namespace StarLevelSystem.common
             public List<NemesisMiniboss> AvailableMiniBosses { get; set; } = new List<NemesisMiniboss>();
             public Dictionary<Heightmap.Biome, List<NemesisMinion>> NemesisMinionTemplatesByBiome = new Dictionary<Heightmap.Biome, List<NemesisMinion>>();
 
+            [Description("Global keys the world must have, or must not have, before a biome's Nemesis minibosses can be picked. Covers the ones made from player killers and BossCandidatesByBiome, for remote spawns and SpawnMiniboss events alike. All covers every biome without its own entry.")]
+            public Dictionary<Heightmap.Biome, NemesisKeyRequirements> MinibossKeysByBiome { get; set; }
+
             [Description("Server-driven ambient remote spawning of Nemesis minibosses across the world.")]
             public RemoteNemesisSpawnSettings RemoteSpawning { get; set; } = new RemoteNemesisSpawnSettings();
 
@@ -1784,6 +1787,11 @@ namespace StarLevelSystem.common
             [Description("Remote bosses hunt the nearest player once they materialize, the way their minions do, instead of only standing alerted. Off: each boss uses the CreatureAI of its BossCandidatesByBiome entry.")]
             [DefaultValue(true)]
             public bool BossesHuntPlayers { get; set; } = true;
+        }
+
+        public class NemesisKeyRequirements {
+            public List<string> RequiredGlobalKeys { get; set; }
+            public List<string> NotRequiredGlobalKeys { get; set; }
         }
 
         public class BiomeSpawnRadius {
@@ -1853,6 +1861,12 @@ namespace StarLevelSystem.common
             public bool DespawnIfNotAlerted { get; set; } = false;
             [DefaultValue(false)]
             public bool IsBoss { get; set; } = false;
+            // Gates a boss (BossCandidatesByBiome, or the BossSpawn of an AvailableMiniBosses entry) when one is picked, and a
+            // SpawnConfig entry when its event fires. Not read on minions, which come with their boss.
+            [DefaultValue(null)]
+            public List<string> RequiredGlobalKeys { get; set; } = null;
+            [DefaultValue(null)]
+            public List<string> NotRequiredGlobalKeys { get; set; } = null;
             // Relative weight when this spawn is used as a remote boss archetype in BossCandidatesByBiome.
             [DefaultValue(1f)]
             public float SelectionWeight { get; set; } = 1f;

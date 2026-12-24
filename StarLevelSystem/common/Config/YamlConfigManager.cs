@@ -176,6 +176,17 @@ namespace StarLevelSystem.common {
             WriteRawToDisk(file, file?.SerializeCurrent());
         }
 
+        // For a value changed by play rather than by an edit: serializing a large file takes long enough to show as a
+        // stutter, so it is written once things have settled, and once for several changes in a row. Shares its key with
+        // reloads, so a file edited on disk meanwhile is loaded instead of being overwritten.
+        internal static void WriteCurrentToDiskLater(YamlConfigFile file) {
+            file.LastAppliedText = null;
+            ConfigChangeDebouncer.Schedule(file, () => {
+                // By now this machine can have joined a server, whose values are not its own to save.
+                if (ZNet.instance == null || ZNet.instance.IsServer()) { WriteCurrentToDisk(file); }
+            });
+        }
+
         // Saves a file's previous content beside it before a schema migration rewrites it. previousYaml is
         // the text that was just loaded (header included), which is exactly what the admin had. Named with
         // the version it was in. Returns the path written, or null when nothing was.

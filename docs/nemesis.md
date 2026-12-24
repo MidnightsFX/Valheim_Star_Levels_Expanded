@@ -45,7 +45,9 @@ There are a few additional sections to this config that are worth covering also.
 ChanceChanges:
   CreatureOps:                              # Chance changes are random actions the nemesis system can take
     CharredAttack:                          # name of the action, required unique
-      RequiredGlobalKey: defeated_fader     # if the action requires the server has a certain global key
+      RequiredGlobalKeys:                   # global keys the world must have, spawn actions only
+      - defeated_fader
+      NotRequiredGlobalKeys: []             # global keys the world must not have, spawn actions only
       Chance: 0.3                           # chance the action will happen (valid values 1 <-> 0)
       LevelBonus: 5                         # level bonus applied to spawns from this
       DeniedBiomes:                         # Biomes this is not allowed to happen in
@@ -87,6 +89,38 @@ NemesisMinionTemplatesByBiome:
       Fast:
         BasePower: 0.1
 ```
+
+## Limiting bosses by world progress
+
+Nemesis bosses can be held back by the world's global keys. The same rules apply to remote bosses and to the ones a `SpawnMiniboss` action brings for a player with a high score. Without any of these settings, no boss is held back.
+
+`MinibossKeysByBiome` covers every boss of a biome. It is the one to use for bosses made from the creatures that killed players, as those are created without keys of their own.
+
+```
+MinibossKeysByBiome:
+  Plains:                              # no Plains bosses until Moder is dead
+    RequiredGlobalKeys: [ defeated_dragon ]
+  Meadows:                             # no more Meadows bosses once Yagluth is dead
+    NotRequiredGlobalKeys: [ defeated_goblinking ]
+  All:                                 # every biome without an entry of its own
+    RequiredGlobalKeys: [ defeated_eikthyr ]
+```
+
+A single boss takes the same two lists, in `BossCandidatesByBiome` or on the `BossSpawn` of an `AvailableMiniBosses` entry. Both the biome's keys and the boss's own have to be met.
+
+```
+RemoteSpawning:
+  BossCandidatesByBiome:
+    Plains:
+    - Prefab: GoblinBrute
+    - Prefab: Lox
+      RequiredGlobalKeys: [ defeated_goblinking ]
+```
+
+- A boss needs all of its `RequiredGlobalKeys`, and none of its `NotRequiredGlobalKeys`.
+- The keys are checked when a boss is picked. A remote boss already waiting in the world stays there if the keys change.
+- The entries of a `SpawnConfig` take the two lists as well; one whose keys are not met is left out of the spawn.
+- To hold back the whole action rather than single bosses, put the lists on the action itself.
 
 ## Remote Nemesis bosses
 

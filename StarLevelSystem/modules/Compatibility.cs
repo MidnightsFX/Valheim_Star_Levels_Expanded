@@ -23,7 +23,6 @@ namespace StarLevelSystem.modules
         public static bool IsUpgradeWorldEnabled = false;
         public static bool IsValheimPlusEnabled = false;
         public static bool IsExpandWorldDataEnabled = false;
-        public static bool IsVNEIEnabled = false;
 
         // Active only when CustomRaids is installed AND the compat toggle is enabled.
         public static bool CustomRaidsCompatActive => IsCustomRaidsEnabled && ValConfig.EnableCustomRaidsCompat.Value;
@@ -139,8 +138,8 @@ namespace StarLevelSystem.modules
                     ExpandWorldDataBiomes.Bind(expandWorldData.GetType().Assembly);
                 }
                 if (plugins.TryGetValue(VNEICompat.PluginGuid, out BepInEx.BaseUnityPlugin vnei)) {
-                    IsVNEIEnabled = true;
-                    VNEICompat.Bind(vnei.GetType().Assembly); }
+                    VNEICompat.Bind(vnei.GetType().Assembly);
+                }
             } catch {
                 Logger.LogWarning("Unable to check mod compatibility. Ensure that Bepinex can load.");
             }
@@ -226,6 +225,7 @@ namespace StarLevelSystem.modules
         // SLS's own Harmony instance exists (detection in CheckModCompat runs earlier).
         internal static void ApplyConditionalPatches(Harmony harmony) {
             if (IsExpandWorldDataEnabled) { ExpandWorldDataBiomes.ApplyPatches(harmony); }
+            VNEICompat.ApplyPatches(harmony);
             if (IsJewelcraftingEnabled && JewelcraftingBossHudPostfix != null) {
                 try {
                     harmony.Patch(JewelcraftingBossHudPostfix,

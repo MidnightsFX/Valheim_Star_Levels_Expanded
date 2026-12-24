@@ -7,11 +7,12 @@ Star level systems provides full optional configuration to control in detail all
 You may find it useful to see what existing drops look like within the SLS system. 
 You can do this by dumping a debug configuration of all loot drops (as they are) with the in-game console command `sls-loot-dump`, this is output to the SLS config folder in the file `LootTablesDump.yaml`.
 
-There are three core parts to configuring loot drops, but many options to modify if you wish to fine tune loot configurations.
+There are four core parts to configuring loot drops, but many options to modify if you wish to fine tune loot configurations.
 
 - characterSpecificLoot | this governs all character based loot drops
 - nonCharacterSpecificLoot | this controls all non-character based loot drops
 - distanceLootModifier | this allows distance scaling of loot, similar to how distance level scaling works
+- creatureConfiguration and biomeConfiguration | these set the star creature loot starts scaling at
 
 The Loot page of the quick configure panel (Mod Config button) covers how much loot a level is worth without editing YAML:
 the loot scaling style (`LootDropCalculationType`), loot and drop chance per star (`PerLevelLootScale`,
@@ -84,10 +85,30 @@ nonCharacterSpecificLoot:
     maxScaledAmount: 3
 ```
 
+## Starting loot scaling at a later star
+`lootScalingStartLevel` holds loot scaling back until a creature has that many stars. Below it a creature drops what one without stars does, and from there on it
+counts up from one star: with a start of 6, a 6 star creature drops what a 1 star creature normally would and a 7 star one what a 2 star would.
+
+```
+biomeConfiguration:
+  DeepNorth:
+    lootScalingStartLevel: 5
+creatureConfiguration:
+  TrollFrost:
+    lootScalingStartLevel: 6
+```
+
+A creature's own entry is used first, then its biome's, then an entry for the biome `All`. A creature's biome is the one the game's spawn table has it in, wherever
+it dies. When that is several, the first of them in your list is used. Creatures that are not in the spawn table, such as those of dungeons and camps, use the biome
+they die in.
+
+This covers creature drops, custom tables included, and the gold vein below. The extra loot from the Lootbags modifier still counts all of the creature's stars.
+
 ## Creature remains
 A Gammeltroll turns into a petrified gold vein when it dies, and that vein is its loot. The vein gives more gold for each of the troll's stars:
 `PerLevelRemainsLootScale` in the main config sets how much, where 1 adds the vein's normal gold again for every star and 0 keeps it vanilla. Stone is not scaled.
 A `nonCharacterSpecificLoot` entry for `TrollFrost_Frac` replaces this, and is scaled at the troll's level instead of the rock level.
+A `lootScalingStartLevel` that covers the troll holds back both.
 The petrified troll and its gold vein are also the size the troll was, so a large starred troll leaves a large vein.
 
 ## Distance Loot Modifier

@@ -41,7 +41,7 @@ namespace StarLevelSystem.modules.Loot
         private static int pendingBreakIntoHash;
         private static int pendingBreakLevel;
 
-        // The level of the creature that left these remains, or 0 when they were not left by one.
+        // The level the loot of the creature that left these remains scales at, or 0 when they were not left by one.
         internal static int CarriedLevel(ZNetView nview) {
             if (nview == null || nview.IsValid() == false) { return 0; }
             return nview.GetZDO().GetInt(SLS_REMAINS_LEVEL, 0);
@@ -55,7 +55,7 @@ namespace StarLevelSystem.modules.Loot
                 if (__instance == null || __instance.m_nview == null || __instance.m_nview.IsValid() == false || __instance.m_nview.IsOwner() == false) { return; }
                 if (RemainsOf.TryGetValue(Utils.GetPrefabName(__instance.gameObject), out string remains) == false) { return; }
                 pendingRemains = remains;
-                pendingRemainsLevel = __instance.GetLevel();
+                pendingRemainsLevel = LootStyles.LootScalingLevel(__instance, __instance.GetLevel());
                 // Read off the troll's transform, so the corpse matches what players saw: star growth, Big and the
                 // world's size factor alike. A troll whose size is another mod's leaves vanilla's corpse.
                 pendingRemainsScale = CreatureExclusion.Has(__instance, Excluded.Stats) ? 1f : SizeModifications.CurrentScaleMultiplier(__instance.gameObject);
@@ -80,7 +80,7 @@ namespace StarLevelSystem.modules.Loot
                     __instance.m_nview.SetLocalScale(__instance.transform.localScale * pendingRemainsScale);
                     TaskRunner.RequestPhysicsSync();
                 }
-                if (Logger.IsDebugEnabled) { Logger.LogDebug($"{pendingRemains} keeps the level {pendingRemainsLevel} and the size x{pendingRemainsScale} of the creature that left it."); }
+                if (Logger.IsDebugEnabled) { Logger.LogDebug($"{pendingRemains} keeps the loot level {pendingRemainsLevel} and the size x{pendingRemainsScale} of the creature that left it."); }
             }
         }
 
@@ -112,7 +112,7 @@ namespace StarLevelSystem.modules.Loot
                 // "___MineRock5 m_meshFilter" by naming the MeshFilter it adds to it.
                 if (__instance.m_nview.GetZDO().GetPrefab() != pendingBreakIntoHash) { return; }
                 __instance.m_nview.GetZDO().Set(SLS_REMAINS_LEVEL, pendingBreakLevel);
-                if (Logger.IsDebugEnabled) { Logger.LogDebug($"{pendingBreakInto} keeps the level {pendingBreakLevel} of the creature whose remains it came from."); }
+                if (Logger.IsDebugEnabled) { Logger.LogDebug($"{pendingBreakInto} keeps the loot level {pendingBreakLevel} of the creature whose remains it came from."); }
             }
         }
     }

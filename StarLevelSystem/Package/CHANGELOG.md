@@ -1,10 +1,12 @@
-**1.37.2**
+**1.38.0**
  ---
  ```
 - The quick configure window, its prompts and its tooltips now follow the game's GUI scale, so they are no longer tiny on high resolution screens
 - Fire, frost and lightning creatures have new visual effects that are easier to tell apart
 - Nemesis bosses can be held back until the world has, or has not, reached certain progress
 - Fixes stutters when raids start and when Nemesis bosses and their groups appear
+- Loot can be set to start scaling at a later star, by creature or biome
+- VNEI now shows the drops of creatures with a custom loot table
 ```
 
 **1.37.1**

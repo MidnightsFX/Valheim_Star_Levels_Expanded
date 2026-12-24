@@ -440,13 +440,9 @@ namespace StarLevelSystem.common {
 # AmountScaleFactor / ChanceScaleFactor / MaxScaledAmount.
 #
 # --- LootScalingStartLevel ---
-# Optional. The number of stars at which creature loot starts scaling. 
-# A creature's value if specified is used first, then its biome
-#
-# A biome entry here means the creature's biome, unlike LevelSettings.yaml
-# where it is the biome the creature is in. The home biome is where the game's
-# spawn table spawns the creature. With several, the first matching biome listed
-# here is used.
+# Optional. The star a creature's loot starts scaling at, drop chances included.
+# Creatures with fewer stars drop what one without stars does. A creature's own
+# entry comes first, then its biome's, then the biome All.
 #
 #   BiomeConfiguration:
 #     DeepNorth:
@@ -456,7 +452,10 @@ namespace StarLevelSystem.common {
 #       LootScalingStartLevel: 6      # 0-5 stars drop base loot, 6 stars scales
 #                                     # as 1 star normally does, 7 as 2 stars
 #
-# Creature drops only. 
+# A creature's biome is the one the game's spawn table has it in, not the one it
+# dies in as in LevelSettings.yaml. When that is several, the first of them
+# listed here is used. Creatures that are not in the spawn table, such as those
+# of dungeons and camps, use the biome they die in.
 #
 # --- Distance scaling ---
 # Optional extra loot the further from the world center the drop happens.

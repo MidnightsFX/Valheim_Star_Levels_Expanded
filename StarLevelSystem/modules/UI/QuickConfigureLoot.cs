@@ -45,6 +45,8 @@ namespace StarLevelSystem.modules.UI {
         // The drop table the estimate is worked on, and what it came from, resolved once when the page is built.
         private static List<LootSampleDrop> lootSample;
         private static bool lootSampleIsLive;
+        // The star the sample creature's loot starts scaling at, from LootSettings.yaml.
+        private static int lootSampleStart = 1;
 
         private static void ClearLootPageReferences() {
             lootStyleNote = null;
@@ -486,7 +488,8 @@ namespace StarLevelSystem.modules.UI {
             LootTableView view = lootTable;
             if (view == null || lootSample == null) { return; }
             int maxStars = Mathf.Max(0, staged.maxStars);
-            int topLevel = maxStars + 1;
+            lootSampleStart = LootStyles.LootScalingStart(LootSampleCreature);
+            int topLevel = LootStyles.LevelFromStart(maxStars + 1, lootSampleStart);
             // The first two columns are a kill near the world center, which is inside the first ring while distance loot
             // is on. The third is only worth a column when it is a different ring.
             StagedLootRing near = lt.InnermostRing;
@@ -602,7 +605,7 @@ namespace StarLevelSystem.modules.UI {
             // A ScalebyMaxLevel drop walks its own range with the level instead of rolling inside it.
             if (drop.ScaleByMaxLevel && baseMax != baseMin) {
                 int maxLevel = Mathf.Max(1, staged.maxStars);
-                baseMin = baseMax = Mathf.RoundToInt((drop.Max - drop.Min) / (float)maxLevel * level);
+                baseMin = baseMax = Mathf.RoundToInt((drop.Max - drop.Min) / (float)maxLevel * LootStyles.RangeLevel(level, lootSampleStart, maxLevel));
             }
 
             float amountMin, amountMax, chance;

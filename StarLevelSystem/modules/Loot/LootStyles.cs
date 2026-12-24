@@ -257,38 +257,88 @@ namespace StarLevelSystem.modules.Loot {
             return dropList;
         }
 
+        // The level a creature's loot scales at: its own, less the stars its LootScalingStartLevel holds back.
         internal static int LootScalingLevel(Character character, int level) {
+            return LootScalingLevel(character, level, out _);
+        }
+
+        private static int LootScalingLevel(Character character, int level, out int start) {
+            start = 1;
             LootSettings settings = LootSystemData.SLS_Drop_Settings;
             if (character == null || level <= 1 || (settings?.BiomeConfiguration == null && settings?.CreatureConfiguration == null)) { return level; }
 
             string name = Utils.GetPrefabName(character.gameObject);
-            Heightmap.Biome biome = SpawnSystem.m_instances.Take(1)
-                .SelectMany(system => system.m_spawnLists)
-                .SelectMany(list => list.m_spawners)
-                .Where(spawn => spawn.m_prefab != null && spawn.m_prefab.name == name && spawn.m_biome != Heightmap.Biome.None)
-                .OrderBy(spawn => string.IsNullOrEmpty(spawn.m_requiredGlobalKey) ? 0 : 1)
-                .Select(spawn => spawn.m_biome)
-                .FirstOrDefault();
-            if (biome == Heightmap.Biome.None) { biome = Heightmap.FindBiome(character.transform.position); }
-
-            int start = settings.CreatureConfiguration?.FirstOrDefault(entry => entry.Key == name).Value?.LootScalingStartLevel
-                ?? settings.BiomeConfiguration?.FirstOrDefault(entry => entry.Key != Heightmap.Biome.All && (entry.Key & biome) != 0).Value?.LootScalingStartLevel
-                ?? settings.BiomeConfiguration?.FirstOrDefault(entry => entry.Key == Heightmap.Biome.All).Value?.LootScalingStartLevel
-                ?? 1;
-            if (start <= 1) { return level; }
-
-            int scalingLevel = Mathf.Max(1, level - start + 1);
-            if (ValConfig.EnableDebugLootDetails.Value) {
-                Logger.LogLoot($"Loot for {name} ({biome}) starts scaling at {start} stars: level {level} scales as level {scalingLevel}.");
+            start = LootScalingStart(name, character.transform);
+            int scalingLevel = LevelFromStart(level, start);
+            if (scalingLevel != level && ValConfig.EnableDebugLootDetails.Value) {
+                Logger.LogLoot($"Loot for {name} starts scaling at {start} stars: level {level} scales as level {scalingLevel}.");
             }
             return scalingLevel;
+        }
+
+        internal static int LevelFromStart(int level, int start) {
+            return Mathf.Max(1, level - start + 1);
+        }
+
+        // Where a ScalebyMaxLevel drop is in its range. The stars left after the start cover the whole range, so the drop
+        // still ends at its maximum.
+        internal static float RangeLevel(int scalingLevel, int start, int maxLevel) {
+            return 1f + (scalingLevel - 1) * maxLevel / (float)Mathf.Max(1, maxLevel + 1 - start);
+        }
+
+        // The star a creature's loot starts scaling at: its own entry, then its biome's, then All's. At least 1, which is
+        // where loot scales from without this setting. at stands in for a creature the spawn table does not have.
+        internal static int LootScalingStart(string name, Transform at = null) {
+            LootSettings settings = LootSystemData.SLS_Drop_Settings;
+            int? start = null;
+            if (settings?.CreatureConfiguration != null && settings.CreatureConfiguration.TryGetValue(name, out LootSpecificSetting creature)) {
+                start = creature?.LootScalingStartLevel;
+            }
+            if (start == null && settings?.BiomeConfiguration != null) {
+                Heightmap.Biome biome = HomeBiome(name);
+                if (biome == Heightmap.Biome.None && at != null) { biome = Heightmap.FindBiome(at.position); }
+                start = BiomeLootScalingStart(settings.BiomeConfiguration, biome);
+            }
+            return Mathf.Max(1, start ?? 1);
+        }
+
+        private static int? BiomeLootScalingStart(Dictionary<Heightmap.Biome, LootSpecificSetting> biomes, Heightmap.Biome home) {
+            foreach (KeyValuePair<Heightmap.Biome, LootSpecificSetting> entry in biomes) {
+                // Resolved before its bits are compared: a name that is not vanilla's is held as a token, whose bits
+                // overlap vanilla biomes it has nothing to do with.
+                if (entry.Key == Heightmap.Biome.All || entry.Value?.LootScalingStartLevel == null) { continue; }
+                if (BiomeRegistry.Resolve(entry.Key, out Heightmap.Biome biome) && (biome & home) != 0) { return entry.Value.LootScalingStartLevel; }
+            }
+            // A custom biome without an entry of its own borrows one, as it does in the other config files.
+            if (BiomeRegistry.TryGetEntry(biomes, home, out LootSpecificSetting borrowed) && borrowed?.LootScalingStartLevel != null) {
+                return borrowed.LootScalingStartLevel;
+            }
+            return biomes.TryGetValue(Heightmap.Biome.All, out LootSpecificSetting all) ? all?.LootScalingStartLevel : null;
+        }
+
+        // The biomes the spawn table has a creature in, or None when it is not in it. Entries that wait for a global key
+        // come second: vanilla uses those to let creatures into other biomes once a boss is dead.
+        private static Heightmap.Biome HomeBiome(string name) {
+            GameObject prefab = ZNetScene.instance != null ? ZNetScene.instance.GetPrefab(name) : null;
+            if (prefab == null || SpawnSystem.m_instances.Count == 0) { return Heightmap.Biome.None; }
+            Heightmap.Biome gated = Heightmap.Biome.None;
+            foreach (SpawnSystemList list in SpawnSystem.m_instances[0].m_spawnLists) {
+                foreach (SpawnSystem.SpawnData spawn in list.m_spawners) {
+                    // By reference: reading a name allocates, and this goes through the whole table on a kill.
+                    if (ReferenceEquals(spawn.m_prefab, prefab) == false || spawn.m_biome == Heightmap.Biome.None) { continue; }
+                    if (string.IsNullOrEmpty(spawn.m_requiredGlobalKey)) { return spawn.m_biome; }
+                    if (gated == Heightmap.Biome.None) { gated = spawn.m_biome; }
+                }
+            }
+            return gated;
         }
 
         internal static List<KeyValuePair<GameObject, int>> ModifyCharacterDrops(CharacterDrop cdrop, string name, List<ExtendedCharacterDrop> customLoot = null) {
             List<KeyValuePair<GameObject, int>> drop_results = new List<KeyValuePair<GameObject, int>>();
             int level = 1;
+            int scalingStart = 1;
             if (cdrop.m_character != null) {
-                level = LootScalingLevel(cdrop.m_character, cdrop.m_character.m_level);
+                level = LootScalingLevel(cdrop.m_character, cdrop.m_character.m_level, out scalingStart);
             }
 
             LootStyles.SelectCharacterLootSettings(cdrop.m_character, out DistanceLootModifier distance_bonus);
@@ -357,7 +407,7 @@ namespace StarLevelSystem.modules.Loot {
                         // Float math: the old integer division truncated to 0 whenever the drop range
                         // was smaller than MaxLevel, so scaled drops produced nothing at every level.
                         int maxLevel = Mathf.Max(1, ValConfig.MaxLevel.Value);
-                        drop_base_amount = Mathf.RoundToInt((drop_max - drop_min) / (float)maxLevel * level);
+                        drop_base_amount = Mathf.RoundToInt((drop_max - drop_min) / (float)maxLevel * RangeLevel(level, scalingStart, maxLevel));
                     } else {
                         drop_base_amount = UnityEngine.Random.Range(drop_min, drop_max);
                     }

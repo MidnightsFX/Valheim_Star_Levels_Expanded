@@ -34,7 +34,7 @@ namespace StarLevelSystem
     {
         public const string PluginGUID = "MidnightsFX.StarLevelSystem";
         public const string PluginName = "StarLevelSystem";
-        public const string PluginVersion = "1.37.2";
+        public const string PluginVersion = "1.38.0";
 
         public ValConfig cfg;
         // No Jotunn instances should be created before Awake, or RPC names will not match

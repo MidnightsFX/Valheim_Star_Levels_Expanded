@@ -257,11 +257,38 @@ namespace StarLevelSystem.modules.Loot {
             return dropList;
         }
 
+        internal static int LootScalingLevel(Character character, int level) {
+            LootSettings settings = LootSystemData.SLS_Drop_Settings;
+            if (character == null || level <= 1 || (settings?.BiomeConfiguration == null && settings?.CreatureConfiguration == null)) { return level; }
+
+            string name = Utils.GetPrefabName(character.gameObject);
+            Heightmap.Biome biome = SpawnSystem.m_instances.Take(1)
+                .SelectMany(system => system.m_spawnLists)
+                .SelectMany(list => list.m_spawners)
+                .Where(spawn => spawn.m_prefab != null && spawn.m_prefab.name == name && spawn.m_biome != Heightmap.Biome.None)
+                .OrderBy(spawn => string.IsNullOrEmpty(spawn.m_requiredGlobalKey) ? 0 : 1)
+                .Select(spawn => spawn.m_biome)
+                .FirstOrDefault();
+            if (biome == Heightmap.Biome.None) { biome = Heightmap.FindBiome(character.transform.position); }
+
+            int start = settings.CreatureConfiguration?.FirstOrDefault(entry => entry.Key == name).Value?.LootScalingStartLevel
+                ?? settings.BiomeConfiguration?.FirstOrDefault(entry => entry.Key != Heightmap.Biome.All && (entry.Key & biome) != 0).Value?.LootScalingStartLevel
+                ?? settings.BiomeConfiguration?.FirstOrDefault(entry => entry.Key == Heightmap.Biome.All).Value?.LootScalingStartLevel
+                ?? 1;
+            if (start <= 1) { return level; }
+
+            int scalingLevel = Mathf.Max(1, level - start + 1);
+            if (ValConfig.EnableDebugLootDetails.Value) {
+                Logger.LogLoot($"Loot for {name} ({biome}) starts scaling at {start} stars: level {level} scales as level {scalingLevel}.");
+            }
+            return scalingLevel;
+        }
+
         internal static List<KeyValuePair<GameObject, int>> ModifyCharacterDrops(CharacterDrop cdrop, string name, List<ExtendedCharacterDrop> customLoot = null) {
             List<KeyValuePair<GameObject, int>> drop_results = new List<KeyValuePair<GameObject, int>>();
             int level = 1;
             if (cdrop.m_character != null) {
-                level = cdrop.m_character.m_level;
+                level = LootScalingLevel(cdrop.m_character, cdrop.m_character.m_level);
             }
 
             LootStyles.SelectCharacterLootSettings(cdrop.m_character, out DistanceLootModifier distance_bonus);

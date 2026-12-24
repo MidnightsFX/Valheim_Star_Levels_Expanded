@@ -439,6 +439,25 @@ namespace StarLevelSystem.common {
 # name (e.g. Pickable_Turnip, MineRock_Tin). Uses the same Drop block plus
 # AmountScaleFactor / ChanceScaleFactor / MaxScaledAmount.
 #
+# --- LootScalingStartLevel ---
+# Optional. The number of stars at which creature loot starts scaling. 
+# A creature's value if specified is used first, then its biome
+#
+# A biome entry here means the creature's biome, unlike LevelSettings.yaml
+# where it is the biome the creature is in. The home biome is where the game's
+# spawn table spawns the creature. With several, the first matching biome listed
+# here is used.
+#
+#   BiomeConfiguration:
+#     DeepNorth:
+#       LootScalingStartLevel: 5
+#   CreatureConfiguration:
+#     TrollFrost:
+#       LootScalingStartLevel: 6      # 0-5 stars drop base loot, 6 stars scales
+#                                     # as 1 star normally does, 7 as 2 stars
+#
+# Creature drops only. 
+#
 # --- Distance scaling ---
 # Optional extra loot the further from the world center the drop happens.
 # ChanceScaleFactorBonus additionally raises sub-100% drop chances with distance:

@@ -867,6 +867,12 @@ namespace StarLevelSystem.common
             public Dictionary<string, List<ExtendedObjectDrop>> NonCharacterSpecificLoot { get; set; }
             public bool EnableDistanceLootModifier { get; set; } = false;
             public SortedDictionary<int, DistanceLootModifier> DistanceLootModifier { get; set; }
+            public Dictionary<Heightmap.Biome, LootSpecificSetting> BiomeConfiguration { get; set; }
+            public Dictionary<string, LootSpecificSetting> CreatureConfiguration { get; set; }
+        }
+
+        public class LootSpecificSetting {
+            public int? LootScalingStartLevel { get; set; }
         }
 
         public class LootEntry {

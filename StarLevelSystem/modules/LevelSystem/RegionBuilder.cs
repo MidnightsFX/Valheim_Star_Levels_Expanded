@@ -29,12 +29,13 @@ namespace StarLevelSystem.modules.LevelSystem {
         internal List<BuiltRegion> Regions;
     }
 
-    // Cuts a sampled world into regions: each landmass is split around its mountains, and what is left is cut from seeds
-    // spaced along its shoreline, growing inward so the sections come out about the same size.
+    // Cuts a sampled world into regions: each landmass is split around its mountains and along the water that divides it, and
+    // what is left is cut from seeds spaced along its shoreline, growing inward so the sections come out about the same size.
     //
     // No game types and no shared state, because it runs on a worker thread once the world has been sampled.
     internal static class RegionBuilder {
-        // Rivers run 60-100 m wide and would otherwise cut every island up along their banks.
+        // Land this close across water counts as one landmass, so banks too small to be regions have a neighbour to join.
+        // Rounded up to whole cells and applied from both sides, so gaps of nearly 200 m are bridged on a 48 m grid.
         private const float RiverBridgeMeters = 75f;
         // Below this a landmass is a rock in the sea rather than somewhere creatures live, and gets no region.
         private const int MinIsletCells = 4;
@@ -68,6 +69,8 @@ namespace StarLevelSystem.modules.LevelSystem {
             private readonly int dim;
             private readonly int size;
             private readonly bool[] land;
+            // The land as sampled, before the gaps in it were filled.
+            private readonly bool[] dry;
             private readonly bool[] mountain;
             private readonly int targetCells;
             private readonly int minCells;
@@ -86,6 +89,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                 dim = input.Dim;
                 size = dim * dim;
                 land = (bool[])input.Land.Clone();
+                dry = input.Land;
                 mountain = input.Mountain;
                 targetCells = Math.Max(1, CellsOfSide(input.TargetSize, input.CellSize));
                 minCells = Math.Max(1, Math.Min(targetCells, CellsOfSide(input.MinSize, input.CellSize)));
@@ -192,8 +196,8 @@ namespace StarLevelSystem.modules.LevelSystem {
                 }
             }
 
-            // Every landmass, split into its mountains of a useful size and the connected land around them. A mountain too
-            // small to stand alone stays part of that land.
+            // Every landmass, split into its mountains of a useful size and the connected dry land around them. A mountain too
+            // small to stand alone stays part of that land, and MergeUndersized joins up the pieces too small to be regions.
             private List<Piece> FindPieces() {
                 List<Piece> pieces = new List<Piece>();
                 bool[] seen = new bool[size];
@@ -213,6 +217,14 @@ namespace StarLevelSystem.modules.LevelSystem {
                         foreach (int cell in blob) { standsAlone[cell] = true; }
                     }
 
+                    int firstLand = pieces.Count;
+                    foreach (List<int> rest in FloodCells(mass, i => scratch[i] == 1 && standsAlone[i] == false && dry[i], seenLand)) {
+                        Piece piece = new Piece { Kind = RegionKind.Land };
+                        piece.Cells.AddRange(rest);
+                        pieces.Add(piece);
+                    }
+                    ShareOutWater(pieces, firstLand, i => scratch[i] == 1 && standsAlone[i] == false, seenLand);
+                    // Water with no land of its own to join, such as a lake walled in by mountains.
                     foreach (List<int> rest in FloodCells(mass, i => scratch[i] == 1 && standsAlone[i] == false, seenLand)) {
                         Piece piece = new Piece { Kind = RegionKind.Land };
                         piece.Cells.AddRange(rest);
@@ -221,6 +233,27 @@ namespace StarLevelSystem.modules.LevelSystem {
                     foreach (int cell in mass) { scratch[cell] = 0; }
                 }
                 return pieces;
+            }
+
+            // Filled-in water goes to the nearest of the pieces from firstPiece on, so pieces facing each other meet midway.
+            private void ShareOutWater(List<Piece> pieces, int firstPiece, Func<int, bool> within, bool[] taken) {
+                Queue<KeyValuePair<int, Piece>> open = new Queue<KeyValuePair<int, Piece>>();
+                for (int i = firstPiece; i < pieces.Count; i++) {
+                    foreach (int cell in pieces[i].Cells) { open.Enqueue(new KeyValuePair<int, Piece>(cell, pieces[i])); }
+                }
+                while (open.Count > 0) {
+                    KeyValuePair<int, Piece> from = open.Dequeue();
+                    int x = from.Key % dim, z = from.Key / dim;
+                    for (int d = 0; d < 4; d++) {
+                        int nx = x + Dx4[d], nz = z + Dz4[d];
+                        if (nx < 0 || nz < 0 || nx >= dim || nz >= dim) { continue; }
+                        int next = nz * dim + nx;
+                        if (taken[next] || within(next) == false) { continue; }
+                        taken[next] = true;
+                        from.Value.Cells.Add(next);
+                        open.Enqueue(new KeyValuePair<int, Piece>(next, from.Value));
+                    }
+                }
             }
 
             private IEnumerable<List<int>> Flood(Func<int, bool> within, bool[] seen) {
@@ -355,25 +388,29 @@ namespace StarLevelSystem.modules.LevelSystem {
             }
 
             // Fills the piece from the seeds, always growing whichever section is smallest, so they come out about equal
-            // unless one is boxed in. The section of each cell ends up in scratch.
+            // unless one is boxed in. A section takes all the land it can reach before any water, so that borders settle along
+            // rivers. The section of each cell ends up in scratch.
             private void Grow(Piece piece, int pieceId, int[] seeds) {
                 foreach (int cell in piece.Cells) { scratch[cell] = -1; }
                 int count = seeds.Length;
-                Queue<int>[] frontier = new Queue<int>[count];
+                Queue<int>[] landFrontier = new Queue<int>[count];
+                Queue<int>[] waterFrontier = new Queue<int>[count];
                 int[] area = new int[count];
                 for (int s = 0; s < count; s++) {
-                    frontier[s] = new Queue<int>();
-                    frontier[s].Enqueue(seeds[s]);
+                    landFrontier[s] = new Queue<int>();
+                    waterFrontier[s] = new Queue<int>();
+                    landFrontier[s].Enqueue(seeds[s]);
                     scratch[seeds[s]] = s;
                     area[s] = 1;
                 }
                 while (true) {
                     int smallest = -1;
                     for (int s = 0; s < count; s++) {
-                        if (frontier[s].Count > 0 && (smallest < 0 || area[s] < area[smallest])) { smallest = s; }
+                        if (landFrontier[s].Count == 0 && waterFrontier[s].Count == 0) { continue; }
+                        if (smallest < 0 || area[s] < area[smallest]) { smallest = s; }
                     }
                     if (smallest < 0) { break; }
-                    int cell = frontier[smallest].Dequeue();
+                    int cell = (landFrontier[smallest].Count > 0 ? landFrontier : waterFrontier)[smallest].Dequeue();
                     int x = cell % dim, z = cell / dim;
                     for (int d = 0; d < 4; d++) {
                         int nx = x + Dx4[d], nz = z + Dz4[d];
@@ -382,7 +419,7 @@ namespace StarLevelSystem.modules.LevelSystem {
                         if (pieceOf[next] != pieceId || scratch[next] != -1) { continue; }
                         scratch[next] = smallest;
                         area[smallest]++;
-                        frontier[smallest].Enqueue(next);
+                        (dry[next] ? landFrontier : waterFrontier)[smallest].Enqueue(next);
                     }
                 }
             }

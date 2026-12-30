@@ -85,7 +85,7 @@ namespace StarLevelSystem.modules.Raids {
                 raidCache = null;
                 raidUnreadable = true;
             }
-            raidEnvNameCache = raidCache != null ? raidCache.ForceEnvironment.ToString() : null;
+            raidEnvNameCache = raidCache != null ? VanillaEnvironmentName(raidCache.ForceEnvironment) : null;
             raidStartedCache = RaidStarted.Get();
             runnerRegisteredCache = RunnerRegistered.Get();
             windDownStartCache = RaidWindDownStart.Get();

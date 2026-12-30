@@ -56,10 +56,10 @@ namespace StarLevelSystem.Data
         {
             // Bump whenever the shipped raids change in a way every install should pick up (1: the 1.14.0
             // SpawnInterval retune, 2: the 1.19.2 MaxSpawned cut to 0.66x, rounded up, 3: the Deep North raids and
-            // the blob and charred spawner raids' own message keys).
+            // the blob and charred spawner raids' own message keys, 4: clearer raid weather and an earlier Elder raid).
             // A file at another version is backed up and replaced with these defaults, unless every version since
-            // its own only added raids (RaidsAddedInVersion): then it keeps everything and just gains those.
-            RaidVersion = 3,
+            // its own is in RaidsAddedInVersion: then it keeps everything but what those versions changed.
+            RaidVersion = 4,
             // Only new files get these; see GlobalRaidSettings for why an existing file keeps its own.
             GlobalSettings = new GlobalRaidSettings()
             {
@@ -79,7 +79,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_eikthyrarmy_start",
                     EndMessage = "$event_eikthyrarmy_end",
                     ForceMusic = Music.Zcombat,
-                    ForceEnvironment = DataObjects.Environment.Misty,
+                    ForceEnvironment = DataObjects.Environment.DeepForest_Mist,
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
                         Chance = 50f,
@@ -128,7 +128,7 @@ namespace StarLevelSystem.Data
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
                         Chance = 50f,
-                        RequiredGlobalKeys = new List<string>() { "defeated_gdking" },
+                        RequiredGlobalKeys = new List<string>() { "defeated_eikthyr" },
                         NotRequiredGlobalKeys = new List<string>() { "defeated_bonemass" },
                     },
                     Spawns = new List<RaidSpawnEntry>() {
@@ -142,7 +142,7 @@ namespace StarLevelSystem.Data
                     Duration = 90f,
                     StartMessage = "$event_skeletons_start",
                     EndMessage = "$event_skeletons_end",
-                    ForceEnvironment = DataObjects.Environment.Crypt,
+                    ForceEnvironment = DataObjects.Environment.None,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         Chance = 50f,
@@ -178,7 +178,7 @@ namespace StarLevelSystem.Data
                     Duration = 180f,
                     StartMessage = "$event_ghosts_start",
                     EndMessage = "$event_ghosts_end",
-                    ForceEnvironment = DataObjects.Environment.Ghosts,
+                    ForceEnvironment = DataObjects.Environment.nofogts,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         Chance = 50f,
@@ -194,7 +194,7 @@ namespace StarLevelSystem.Data
                     Duration = 60f,
                     StartMessage = "$event_surtlings_start",
                     EndMessage = "$event_surtlings_end",
-                    ForceEnvironment = DataObjects.Environment.Ashlands_CinderRain,
+                    ForceEnvironment = DataObjects.Environment.Ashlands_meteorshower,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         Biomes = new List<Heightmap.Biome>() { Heightmap.Biome.Swamp, Heightmap.Biome.Meadows, Heightmap.Biome.BlackForest },
@@ -235,7 +235,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_wolves_start",
                     EndMessage = "$event_wolves_end",
                     ForceMusic = Music.Zcombat,
-                    ForceEnvironment = DataObjects.Environment.SnowStorm,
+                    ForceEnvironment = DataObjects.Environment.Snow,
                     Activation = new RaidActivation() {
                         Chance = 50f,
                         RequiredGlobalKeys = new List<string>() { "defeated_bonemass" },
@@ -252,7 +252,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_caves_start",
                     EndMessage = "$event_caves_end",
                     ForceMusic = Music.Zcombat,
-                    ForceEnvironment = DataObjects.Environment.SnowStorm,
+                    ForceEnvironment = DataObjects.Environment.Snow,
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
                         Chance = 50f,
@@ -288,7 +288,7 @@ namespace StarLevelSystem.Data
                     Duration = 180f,
                     StartMessage = "$event_goblinarmy_start",
                     EndMessage = "$event_goblinarmy_end",
-                    ForceEnvironment = DataObjects.Environment.GoblinKing,
+                    ForceEnvironment = DataObjects.Environment.Heath_clear,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
@@ -308,7 +308,7 @@ namespace StarLevelSystem.Data
                     Duration = 60f,
                     StartMessage = "$event_bats_start",
                     EndMessage = "$event_bats_end",
-                    ForceEnvironment = DataObjects.Environment.GoblinKing,
+                    ForceEnvironment = DataObjects.Environment.None,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         Chance = 50f,
@@ -325,7 +325,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_gjallarmy_start",
                     EndMessage = "$event_gjallarmy_end",
                     ForceMusic = Music.Zcombat,
-                    ForceEnvironment = DataObjects.Environment.Mistlands_thunder,
+                    ForceEnvironment = DataObjects.Environment.nofogts,
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
                         Chance = 50f,
@@ -342,7 +342,7 @@ namespace StarLevelSystem.Data
                     Duration = 180f,
                     StartMessage = "$event_seekerarmy_start",
                     EndMessage = "$event_seekerarmy_end",
-                    ForceEnvironment = DataObjects.Environment.Mistlands_thunder,
+                    ForceEnvironment = DataObjects.Environment.nofogts,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
@@ -380,7 +380,7 @@ namespace StarLevelSystem.Data
                     Duration = 90f,
                     StartMessage = "$SLS_event_charredspawners_start",
                     EndMessage = "$SLS_event_charredspawners_end",
-                    ForceEnvironment = DataObjects.Environment.Ashlands_ashrain,
+                    ForceEnvironment = DataObjects.Environment.Ashlands_meteorshower,
                     ForceMusic = Music.Zcombat,
                     Activation = new RaidActivation() {
                         NearBaseOnly = true,
@@ -399,7 +399,7 @@ namespace StarLevelSystem.Data
                     Duration = 180f,
                     StartMessage = "$event_elakingarmy_start",
                     EndMessage = "$event_elakingarmy_end",
-                    ForceEnvironment = DataObjects.Environment.Twilight_SnowStorm,
+                    ForceEnvironment = DataObjects.Environment.Twilight_Snow,
                     ForceMusic = Music.ZCombatEventL1,
                     Activation = new RaidActivation() {
                         Biomes = new List<Heightmap.Biome>() { Heightmap.Biome.DeepNorth },
@@ -440,7 +440,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_hildirboss1_start",
                     EndMessage = "$event_hildirboss1_end",
                     ForceMusic = Music.ZCombatEventL2,
-                    ForceEnvironment = DataObjects.Environment.Ashlands_ashrain,
+                    ForceEnvironment = DataObjects.Environment.Ashlands_meteorshower,
                     Activation = new RaidActivation() {
                         Chance = 50f,
                         RequiredGlobalKeys = new List<string>() { "hildir1" },
@@ -457,7 +457,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_hildirboss2_start",
                     EndMessage = "$event_hildirboss2_end",
                     ForceMusic = Music.ZCombatEventL3,
-                    ForceEnvironment = DataObjects.Environment.Twilight_SnowStorm,
+                    ForceEnvironment = DataObjects.Environment.Twilight_Snow,
                     Activation = new RaidActivation() {
                         Chance = 50f,
                         RequiredGlobalKeys = new List<string>() { "hildir2" },
@@ -474,7 +474,7 @@ namespace StarLevelSystem.Data
                     StartMessage = "$event_hildirboss3_start",
                     EndMessage = "$event_hildirboss3_end",
                     ForceMusic = Music.ZCombatEventL4,
-                    ForceEnvironment = DataObjects.Environment.GoblinKing,
+                    ForceEnvironment = DataObjects.Environment.Heath_clear,
                     Activation = new RaidActivation() {
                         Chance = 50f,
                         RequiredGlobalKeys = new List<string>() { "hildir3" },
@@ -490,7 +490,7 @@ namespace StarLevelSystem.Data
                     Duration = 180f,
                     StartMessage = "$SLS_Secret_event1_start",
                     EndMessage = "$SLS_Secret_event1_end",
-                    ForceEnvironment = DataObjects.Environment.Mistlands_thunder,
+                    ForceEnvironment = DataObjects.Environment.nofogts,
                     ForceMusic = Music.ZCombatEventL4,
                     Activation = new RaidActivation() {
                         Chance = 25f,
@@ -567,10 +567,11 @@ namespace StarLevelSystem.Data
             if (config != null) { config.RaidVersion = version; }
         }
 
-        // The shipped raids each RaidVersion added and changed nothing else about. A file is only ever brought up through
-        // these, never reset, when every version after its own is listed here.
+        // The shipped raids each RaidVersion added. A file is brought up through these, never reset, when every version
+        // after its own is listed here, so a version is listed only if its other changes are in the tables below.
         private static readonly Dictionary<int, string[]> RaidsAddedInVersion = new Dictionary<int, string[]>() {
             { 3, new string[] { "army_elakingar", "army_jotuns" } },
+            { 4, new string[0] },
         };
 
         // Shipped message keys a RaidVersion replaced. A file brought up through RaidsAddedInVersion has each swapped wherever
@@ -585,12 +586,36 @@ namespace StarLevelSystem.Data
             } },
         };
 
+        // The weather a RaidVersion took off shipped raids, by raid name. A raid still on it gets the weather it ships with
+        // now; any other weather is an admin's own and is left alone. 4: fog too thick or light too dark to fight in,
+        // mostly at night.
+        private static readonly Dictionary<int, Dictionary<string, DataObjects.Environment>> WeatherReplacedInVersion = new Dictionary<int, Dictionary<string, DataObjects.Environment>>() {
+            { 4, new Dictionary<string, DataObjects.Environment>() {
+                { "army_eikthyr", DataObjects.Environment.Misty },
+                { "skeletons", DataObjects.Environment.Crypt },
+                { "surtlings", DataObjects.Environment.Ashlands_CinderRain },
+                { "ghosts", DataObjects.Environment.Ghosts },
+                { "wolves", DataObjects.Environment.SnowStorm },
+                { "cultists", DataObjects.Environment.SnowStorm },
+                { "army_elakingar", DataObjects.Environment.Twilight_SnowStorm },
+                { "hildir_boss_revenge2", DataObjects.Environment.Twilight_SnowStorm },
+                { "army_goblin", DataObjects.Environment.GoblinKing },
+                { "hildir_boss_revenge3", DataObjects.Environment.GoblinKing },
+                { "bats", DataObjects.Environment.GoblinKing },
+                { "gjall_ambush", DataObjects.Environment.Mistlands_thunder },
+                { "army_seekers", DataObjects.Environment.Mistlands_thunder },
+                { "deathlink_surprise", DataObjects.Environment.Mistlands_thunder },
+                { "army_charred_spawners", DataObjects.Environment.Ashlands_ashrain },
+                { "hildir_boss_revenge1", DataObjects.Environment.Ashlands_ashrain },
+            } },
+        };
+
         // Any version other than the current one -- including none at all, which every file written before
-        // 1.14.0 has -- is replaced wholesale, unless the versions since its own only added raids. The framework
+        // 1.14.0 has -- is replaced wholesale, unless TryUpgrade can carry it forward. The framework
         // backs the previous file up next to it first, so an admin's own raids can be carried across by hand.
         // Same shape as NemesisSystemData.MigrateToCurrent.
         internal static RaidConfiguration MigrateToCurrent(RaidConfiguration parsed) {
-            if (TryAddShippedRaids(parsed)) { return parsed; }
+            if (TryUpgrade(parsed)) { return parsed; }
             Logger.LogInfo("Raid config version does not match this build, resetting it to the defaults.");
             // Fresh copy: returning the shared DefaultConfiguration would make it the live, runtime-mutated
             // settings object, and the migration path also writes the returned object over the user's file.
@@ -598,9 +623,10 @@ namespace StarLevelSystem.Data
                 YamlFormat.Default.Serializer.Serialize(DefaultConfiguration));
         }
 
-        // Adds the shipped raids from every version after the file's own, at the density the file's counts sit at, and
-        // keeps everything else it holds. False when any of those versions changed more than its raid list.
-        private static bool TryAddShippedRaids(RaidConfiguration parsed) {
+        // Adds the shipped raids from every version after the file's own, at the density the file's counts sit at, updates
+        // what those versions changed where the file still holds the old shipped value, and keeps everything else.
+        // False when any of those versions is not in RaidsAddedInVersion.
+        private static bool TryUpgrade(RaidConfiguration parsed) {
             int current = DefaultConfiguration.RaidVersion;
             if (parsed?.Raids == null || parsed.RaidVersion <= 0 || parsed.RaidVersion >= current) { return false; }
             List<string> added = new List<string>();
@@ -630,10 +656,42 @@ namespace StarLevelSystem.Data
                 parsed.Raids.Add(raid);
             }
             int messages = ReplaceShippedMessages(parsed.Raids, parsed.RaidVersion, current);
-            string messageNote = messages > 0 ? $", updated {messages} raid messages" : "";
-            Logger.LogInfo($"Raid config is from an older version; added the new raids ({string.Join(", ", added.ToArray())}){messageNote} and kept everything else.");
+            int weather = ReplaceShippedWeather(parsed.Raids, shipped.Raids, parsed.RaidVersion, current);
+            bool elderMoved = parsed.RaidVersion < 4 && UnlockElderRaidEarlier(parsed.Raids);
+            List<string> changes = new List<string>();
+            if (added.Count > 0) { changes.Add($"added the new raids ({string.Join(", ", added)})"); }
+            if (messages > 0) { changes.Add($"updated {messages} raid messages"); }
+            if (weather > 0) { changes.Add($"changed the weather of {weather} raids"); }
+            if (elderMoved) { changes.Add("unlocked army_theelder once Eikthyr is defeated"); }
+            Logger.LogInfo($"Raid config is from an older version; {(changes.Count > 0 ? string.Join(", ", changes) : "nothing in it needed changing")}. Everything else was kept.");
             return true;
         }
+
+        private static int ReplaceShippedWeather(List<RaidDefinition> raids, List<RaidDefinition> shipped, int from, int to) {
+            int replaced = 0;
+            for (int version = from + 1; version <= to; version++) {
+                if (WeatherReplacedInVersion.TryGetValue(version, out Dictionary<string, DataObjects.Environment> old) == false) { continue; }
+                foreach (RaidDefinition raid in raids) {
+                    if (raid?.Name == null || old.TryGetValue(raid.Name, out DataObjects.Environment was) == false || raid.ForceEnvironment != was) { continue; }
+                    RaidDefinition current = shipped.Find(r => r.Name == raid.Name);
+                    if (current == null || current.ForceEnvironment == was) { continue; }
+                    raid.ForceEnvironment = current.ForceEnvironment;
+                    replaced++;
+                }
+            }
+            return replaced;
+        }
+
+        // RaidVersion 4: with army_eikthyr the only raid between Eikthyr and the Elder, every raid there was the same one.
+        // Only a raid still on both of its old keys is moved.
+        private static bool UnlockElderRaidEarlier(List<RaidDefinition> raids) {
+            RaidActivation activation = raids.Find(r => r != null && r.Name == "army_theelder")?.Activation;
+            if (IsOnlyKey(activation?.RequiredGlobalKeys, "defeated_gdking") == false || IsOnlyKey(activation.NotRequiredGlobalKeys, "defeated_bonemass") == false) { return false; }
+            activation.RequiredGlobalKeys = new List<string>() { "defeated_eikthyr" };
+            return true;
+        }
+
+        private static bool IsOnlyKey(List<string> keys, string key) => keys != null && keys.Count == 1 && keys[0] == key;
 
         // Swaps every message key the versions after `from` replaced, wherever a raid still holds the old one.
         private static int ReplaceShippedMessages(List<RaidDefinition> raids, int from, int to) {

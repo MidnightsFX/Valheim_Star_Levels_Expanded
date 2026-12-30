@@ -113,9 +113,11 @@ An overlay and a level readout only show while their system is on. The overlay s
 overlay off. Region levels use the zone settings `ZoneOverlayColorOptions` for their colors and `ZoneDecayClock` for their decay.
 
 Regions are built once, on the server, and stored with the world in `SavedData/RegionData.<world>.yaml`. Clients are sent the map when
-they connect. Each landmass is cut up from seeds spaced along its shoreline, growing inward so its regions come out about
-`RegionTargetSize` across. Land that can't be divided without a piece falling under `RegionMinSize` stays one larger region. Mountains of
-at least `RegionMountainMinSize` become regions of their own, and rocks in the sea too small to matter get none.
+they connect. Land is first split where water divides it, so islands and the banks of a river that cuts right through become separate
+regions. Each piece is then cut up from seeds spaced along its shoreline, growing inward so its regions come out about
+`RegionTargetSize` across, with borders following rivers where they can. Land that can't be divided without a piece falling under
+`RegionMinSize` stays one larger region, and a piece smaller than that joins a neighbor, across a narrow stretch of water if need be.
+Mountains of at least `RegionMountainMinSize` become regions of their own, and rocks in the sea too small to matter get none.
 
 Sizes are meters, as the side of a square of the same area. A map keeps the sizes it was cut with until it is cut again, since that
 resets its levels: saving a new size on the panel while in a world does it for you, and so do `sls-zone-rebuild` and `sls-region-rebuild`.

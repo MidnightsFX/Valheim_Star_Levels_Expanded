@@ -333,6 +333,21 @@ namespace StarLevelSystem.common
             Ashlands_storm,
             Caves,
             CavesHildir,
+            // Leaves the weather alone. Last, because running raids save this enum by number, and never the default,
+            // because files leave the default out and an omitted line already means Clear.
+            None,
+        }
+
+        // The name EnvMan knows an environment by, or null for None. Two of the game's names hold a space, which an enum
+        // member cannot; EnvMan.GetEnv finds nothing for the member's own name, and a forced environment it cannot find
+        // stops the sky and light updating at all.
+        public static string VanillaEnvironmentName(Environment environment) {
+            switch (environment) {
+                case Environment.None: return null;
+                case Environment.DeepForest_Mist: return "DeepForest Mist";
+                case Environment.Heath_clear: return "Heath clear";
+                default: return environment.ToString();
+            }
         }
 
         public enum NemesisAction {
@@ -1117,7 +1132,8 @@ namespace StarLevelSystem.common
 
         public class RaidConfiguration {
             // Schema stamp, same contract as NemesisVersion: a file whose value is missing (reads as 0) or does
-            // not match RaidsData.DefaultConfiguration.RaidVersion is backed up and reset to the defaults on load.
+            // not match RaidsData.DefaultConfiguration.RaidVersion is backed up, then upgraded or reset to the defaults on load
+            // (RaidsData.MigrateToCurrent).
             public int RaidVersion { get; set; }
             public GlobalRaidSettings GlobalSettings { get; set; } = new GlobalRaidSettings();
             public List<RaidDefinition> Raids { get; set; } = new List<RaidDefinition>();
@@ -1567,47 +1583,6 @@ namespace StarLevelSystem.common
             public Environment ForceEnvironment { get; set; } = Environment.Clear;
             [DefaultValue(Music.Zcombat)]
             public Music ForceMusic { get; set; } = Music.Zcombat;
-
-            public RandomEvent ToRaid(Vector3 position) {
-                RandomEvent raid = new RandomEvent {
-                    m_name = Name,
-                    m_duration = Duration
-                };
-                if (Activation != null) {
-                    if (Activation.RequiredGlobalKeys != null) {
-                        raid.m_requiredGlobalKeys = Activation.RequiredGlobalKeys;
-                    }
-                    if (Activation.NotRequiredGlobalKeys != null) {
-                        raid.m_notRequiredGlobalKeys = Activation.NotRequiredGlobalKeys;
-                    }
-                    if (Activation.RequiredPlayerKeys != null) {
-                        raid.m_altRequiredPlayerKeysAll = Activation.RequiredPlayerKeys;
-                    }
-                    if (Activation.NotRequiredPlayerKeys != null) {
-                        raid.m_altNotRequiredPlayerKeys = Activation.NotRequiredPlayerKeys;
-                    }
-                    if (Activation.AnyRequiredPlayerKeys != null) {
-                        raid.m_altRequiredPlayerKeysAny = Activation.AnyRequiredPlayerKeys;
-                    }
-
-                    raid.m_standaloneChance = Activation.Chance;
-                    raid.m_standaloneInterval = 100f;
-                    raid.m_pauseIfNoPlayerInArea = Activation.PauseIfNoPlayerInArea;
-                    raid.m_nearBaseOnly = Activation.NearBaseOnly;
-                }
-                raid.m_spawnerDelay = 0f;
-                raid.m_eventRange = EventRange;
-                raid.m_startMessage = Localization.instance.Localize(StartMessage);
-                raid.m_endMessage = Localization.instance.Localize(EndMessage);
-                raid.m_forceEnvironment = ForceEnvironment.ToString();
-                raid.m_biome = BiomeLookup.AtPosition(position);
-                raid.m_forceMusic = VanillaMusicName(ForceMusic);
-                raid.m_random = true;
-                raid.m_time = 0; // This is used to track event times
-                raid.m_pos = position;
-
-                return raid;
-            }
         }
 
         [Serializable]

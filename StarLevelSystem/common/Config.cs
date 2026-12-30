@@ -521,12 +521,12 @@ namespace StarLevelSystem.common {
                 new ConfigurationManagerAttributes { }));
             ShowNoMapRegionLevel.SettingChanged += NoMapLevelIndicator.OnShowIndicatorChanged;
             ShowQuickConfigureButton = Config.Bind("Client config", "ShowQuickConfigureButton", true,
-                new ConfigDescription("Show the StarLevelSystem quick configuration button on the main menu and (for hosts/admins) the pause menu.",
+                new ConfigDescription("Show StarLevelSystem in the Mod Config button's list on the main menu and (for hosts/admins) the pause menu. Turning this off disables quick configure in this profile, including the first-time setup. The button itself goes away when no mod is listed.",
                 null,
                 new ConfigurationManagerAttributes { }));
             ShowQuickConfigureButton.SettingChanged += QuickConfigureTool.OnShowButtonChanged;
             FirstTimeSetup = Config.Bind("Client config", "FirstTimeSetup", FirstRunMode.Auto,
-                new ConfigDescription("Whether the first-time setup opens on the main menu. Auto shows it once per user: whether you have seen it is shared by every mod manager profile, in ModQuickConfig/FirstRun.cfg next to your Valheim saves. ShowNextLaunch shows it on the next launch and then goes back to Auto. Never stops it opening by itself in this profile. It can always be opened from the Mod Config button.",
+                new ConfigDescription("Whether the first-time setup opens on the main menu. Auto shows it once per user: whether you have seen it is shared by every mod manager profile, in ModQuickConfig/FirstRun.cfg next to your Valheim saves. ShowNextLaunch shows it on the next launch and then goes back to Auto. Never stops it opening by itself in this profile. While ShowQuickConfigureButton is on, it can always be opened from the Mod Config button; while that is off, it does not open at all.",
                 null,
                 new ConfigurationManagerAttributes { }));
             AutoTuneBiomeStarCaps = Config.Bind("Client config", "AutoTuneBiomeStarCaps", true,

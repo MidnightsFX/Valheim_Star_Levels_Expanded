@@ -567,10 +567,11 @@ namespace StarLevelSystem.common {
 # on a client does nothing. Edits apply live.
 #
 # DO NOT edit RaidVersion: a version that does not match this build resets
-# the whole file to the defaults on load, unless the versions since only added
-# new raids; then those are added and everything else is kept. The previous
-# file is saved next to this one as RaidSettings.yaml.v<old version>.<date>.bak
-# first, so your own raids can be copied back in.
+# the whole file to the defaults on load. A file at version 2 or later is
+# upgraded instead: new raids are added, shipped raids you have not changed get
+# their new values and everything else is kept. The previous file is saved next
+# to this one as RaidSettings.yaml.v<old version>.<date>.bak first, so your own
+# raids can be copied back in.
 #
 # --- GlobalSettings ---
 #   GlobalSettings:
@@ -610,7 +611,7 @@ namespace StarLevelSystem.common {
 #     EventRange: 96                 # radius of the event circle
 #     StartMessage: $SLS_my_raid_start   # localization tokens or plain text
 #     EndMessage: $SLS_my_raid_end
-#     ForceEnvironment: SwampRain    # weather while the raid runs
+#     ForceEnvironment: SwampRain    # weather while the raid runs; None leaves the weather as it is
 #     ForceMusic: ZCombatEventL2     # combat music layer
 #     Activation:
 #       Chance: 25                   # 0-100, rolled each raid check

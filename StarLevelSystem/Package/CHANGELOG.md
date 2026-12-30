@@ -1,3 +1,15 @@
+**1.38.1**
+ ---
+ ```
+- Turning off the quick configure button now also stops the first-time setup from opening by itself
+- Long modifier descriptions are no longer cut off in the quick configure window
+- Most raids no longer bring fog or darkness thick enough to hide the fight, raids can skip setting weather
+- The Elder's army can now raid once Eikthyr is defeated
+- Fixes the weather of the troll and Elder raids, which never appeared
+- Fixes loot from buried parts of ore veins, and on steep slopes, falling through the ground
+- Regions now follow rivers and coasts instead a bit better
+```
+
 **1.38.0**
  ---
  ```

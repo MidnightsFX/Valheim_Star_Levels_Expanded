@@ -50,6 +50,8 @@ Below are a few examples of what you might see, and what the mod can do.
 ## First-time setup
 First time setup is easy, install the mod and its dependencies and start the game. A short walkthrough will let you configure the mod how you want.
 
+Open it again any time from the **Mod Config** button on the main menu, or on the pause menu as a host or admin. To disable it, walkthrough included, set `ShowQuickConfigureButton` to `false`.
+
 
 ### Quick Configuration, Simple or Advanced
 The panel's first page covers most worlds with a handful of settings:

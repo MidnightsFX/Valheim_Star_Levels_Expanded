@@ -23,7 +23,7 @@ the current world's setting.
 
 Raid settings are **server authoritative**. On a dedicated or player hosted server the server's `UseVanillaRaidConfiguration` value and its `RaidSettings.yaml` are synced down to every client on join, so editing either of them on a client has no effect - change them on the server.
 
-`RaidSettings.yaml` carries a `RaidVersion` stamp, like `NemesisVersion`. Do not edit it: when the shipped raids change in a way every install should pick up, the version is bumped and a file at any other version (or with none, as every file from before 1.14.0) is reset to the new defaults on load. When the versions since a file's own only added raids, as version 3 added the Deep North's `army_elakingar` and `army_jotuns`, those raids are added instead, sized to the file's raid creature density, and everything else in it is kept. The previous file is saved next to it first as `RaidSettings.yaml.v<old version>.<date>.bak`, so raids of your own can be copied back in.
+`RaidSettings.yaml` carries a `RaidVersion` stamp, like `NemesisVersion`. Do not edit it: when the shipped raids change in a way every install should pick up, the version is bumped and a file at any other version (or with none, as every file from before 1.14.0) is reset to the new defaults on load. When the versions since a file's own only added raids, as version 3 added the Deep North's `army_elakingar` and `army_jotuns`, those raids are added instead, sized to the file's raid creature density, and everything else in it is kept. Version 4 works the same way: it gives the shipped raids clearer weather and unlocks `army_theelder` once Eikthyr is defeated, but only where a raid still has its old shipped weather or keys. The previous file is saved next to it first as `RaidSettings.yaml.v<old version>.<date>.bak`, so raids of your own can be copied back in.
 
 ## Raid cooldowns and logging out
 
@@ -70,7 +70,8 @@ Below is an example of many of the details that can be configured for a given ra
   RaidCoolDownMinutes: 240        # The number of minutes between when this raid triggers and the player becomes eligble for a new raid
   ForceEnvironment: Crypt         # Environment that will be set when the raid starts available options: Clear, Misty, Darklands_dark, DeepForest_Mist, Heath_clear, InfectedMine, GDKing, Rain, LightRain, ThunderStorm, Eikthyr, Fader, 
                                   #  GoblinKing, nofogts, SwampRain, Bonemass, Snow, SnowStorm, Twilight_Clear, Twilight_Snow, Twilight_SnowStorm, Moder, Crypt, CryptHildir, Ghosts, Queen, SunkenCrypt, Mistlands_clear, Mistlands_rain, 
-  Activation:                     #  Mistlands_thunder, Ashlands_ashrain, Ashlands_ashrain_clear, Ashlands_CinderRain, Ashlands_meteorshower, Ashlands_misty, Ashlands_SeaStorm, Ashlands_storm, Caves, CavesHildir
+  Activation:                     #  Mistlands_thunder, Ashlands_ashrain, Ashlands_ashrain_clear, Ashlands_CinderRain, Ashlands_meteorshower, Ashlands_misty, Ashlands_SeaStorm, Ashlands_storm, Caves, CavesHildir,
+                                  #  None (leaves the weather as it is). Misty, Ghosts, Crypt and the storms hide most of the fight, above all at night
     Chance: 50                    # Chance that this raid is selected when it is a valid option, only one raid can be selected for a given player at a time
     RequiredGlobalKeys:           # The global keys required for this raid to activate
     - defeated_bonemass

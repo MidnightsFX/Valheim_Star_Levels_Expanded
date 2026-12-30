@@ -104,6 +104,7 @@ namespace StarLevelSystem.modules.Loot {
             private readonly List<Vector3> offsets;
             private readonly List<Quaternion> rotations;
             private int dropped = 0;
+            private const float MinClearance = 0.2f;
 
             public DropScatter(Vector3 center, DropSpread spread) {
                 this.center = center;
@@ -123,6 +124,10 @@ namespace StarLevelSystem.modules.Loot {
                     if (spread.AxisDistance > 0f) {
                         offset += spread.Axis * UnityEngine.Random.Range(-spread.AxisDistance, spread.AxisDistance);
                     }
+                    // The ground can be higher than the spot: on a steep slope, or when a buried piece of a vein breaks. An item
+                    // that starts below the ground falls through it and comes back up metres away.
+                    Vector3 rolled = center + offset;
+                    offset.y += Mathf.Max(0f, ZoneSystem.instance.GetGroundHeight(rolled) + MinClearance - rolled.y);
                     offsets.Add(offset);
                     rotations.Add(Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
                 } else {

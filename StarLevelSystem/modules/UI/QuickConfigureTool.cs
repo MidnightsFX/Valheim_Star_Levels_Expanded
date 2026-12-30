@@ -148,9 +148,10 @@ namespace StarLevelSystem.modules.UI {
                 ValConfig.FirstTimeSetup, ConfigUIStartupPopups.OrderWelcome, OpenFirstTimeSetup, () => overlay != null);
         }
 
-        // Declines when the panel is already up: someone reached it through Mod Config while this waited its turn.
+        // Declines when the panel is already up (someone reached it through Mod Config while this waited its turn) or
+        // turned off. A declined setup is not marked seen, so it still shows once the setting is back on.
         private static bool OpenFirstTimeSetup() {
-            if (overlay != null) { return false; }
+            if (overlay != null || ValConfig.ShowQuickConfigureButton.Value == false) { return false; }
             OpenPanel(tutorial: true);
             return overlay != null;
         }

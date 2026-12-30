@@ -81,6 +81,7 @@ namespace StarLevelSystem.modules.UI {
         private static readonly Color EasierColor = new Color(0.55f, 0.85f, 0.5f);
         private static readonly Color NemesisColor = new Color(0.8f, 0.58f, 0.95f);
         private static readonly Color InactiveColor = new Color(0.6f, 0.6f, 0.6f);
+        private const float ModifierRowGap = 8f;
         private const string WarningColorTag = "<color=#FBBF24>";
         // Beige, for text that sits beside a brighter label rather than replacing it.
         private const string MutedColorTag = "<color=#CDBE91>";
@@ -933,7 +934,18 @@ namespace StarLevelSystem.modules.UI {
             Transform row = Spawn("SLS_QC_Row_ModifierEntry", content).transform;
             BindToggle(row, "Toggle", enabled, onChange);
             SetText(row, "Name", name);
-            SetText(row, "Description", description);
+            Text text = SetText(row, "Description", description);
+
+            // The prefab's height is the least a row gets: how tall a description wraps depends on the language and on the
+            // GUI scale, which fonts round their line heights to. Overflow, because Truncate drops a last line that is a
+            // pixel short of room, as it can be when the scale changes with the panel open.
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            RectTransform rect = text.rectTransform;
+            float textHeight = Mathf.Ceil(text.preferredHeight);
+            rect.sizeDelta = new Vector2(rect.sizeDelta.x, textHeight);
+            LayoutElement size = row.GetComponent<LayoutElement>();
+            size.preferredHeight = Mathf.Max(size.preferredHeight, textHeight - rect.anchoredPosition.y + ModifierRowGap);
+            size.minHeight = size.preferredHeight;
         }
 
         // "ResistPierce" -> "Resist Pierce", "BossSummoner" -> "Boss Summoner".
